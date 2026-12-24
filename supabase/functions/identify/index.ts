@@ -23,9 +23,25 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
-const PROMPT = `This is a photo of a wine bottle label. Reply with JSON only, no prose and no code fences, in exactly this shape:
-{"producer": string|null, "name": string|null, "vintage": number|null, "varietal": string|null, "region": string|null, "country": string|null, "notes": string|null}
-"name" is the wine or cuvee name, not the producer. "varietal" is the grape or blend, inferred from the appellation if the label doesn't say. "notes" is 2 to 3 plain sentences on the style and good food pairings. Use null for anything you can't tell.`
+const FIELDS = `{"producer": string|null, "name": string|null, "vintage": number|null, "varietal": string|null, "region": string|null, "country": string|null, "notes": string|null, "label_box": {"x": number, "y": number, "w": number, "h": number}|null`
+
+const RULES = `"name" is the wine or cuvee name, not the producer. "varietal" is the grape or blend, inferred from the appellation if the label doesn't say. "notes" is 2 to 3 plain sentences on the style and good food pairings. "label_box" is the front label's bounding box as fractions of the image width and height (x and y are the top-left corner, all values between 0 and 1), or null if you can't find a label. Use null for anything you can't tell.`
+
+function addPrompt() {
+  return `This is a photo of a wine bottle label. Reply with JSON only, no prose and no code fences, in exactly this shape:
+${FIELDS}}
+${RULES}`
+}
+
+function matchPrompt(list: string) {
+  return `This is a photo of a wine bottle label. Here are the wines already in this cellar, one per line as ID | producer | wine | vintage | bottles in the cellar:
+${list || '(the cellar is empty)'}
+
+Reply with JSON only, no prose and no code fences, in exactly this shape:
+${FIELDS}, "match": string|null, "similar": string[]}
+${RULES}
+"match" is the ID of the wine in the list that is exactly this wine: same producer, same wine and same vintage. If no listed wine is exactly this wine, or you are not sure, use null. A different vintage of the same wine is NOT a match. "similar" lists up to 3 IDs of listed wines that look close (same producer or same wine in another vintage), or an empty array.`
+}
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
@@ -35,7 +51,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
   try {
-    const { image, mediaType = 'image/jpeg' } = await req.json()
+    const { image, mediaType = 'image/jpeg', mode = 'add' } = await req.json()
     if (typeof image !== 'string' || !image) return json({ error: 'No image' }, 400)
     if (image.length > MAX_IMAGE_BASE64) return json({ error: 'Photo is too large' }, 413)
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(mediaType)) return json({ error: 'Unsupported image type' }, 400)
@@ -48,6 +64,26 @@ Deno.serve(async (req) => {
       return json({ error: `The daily limit of ${DAILY_LABEL_READS} label reads has been reached. Fill in the details by hand, or try again tomorrow.` }, 429)
     }
 
+    // In match mode, give Claude the cellar's wine list so it can say which one this is.
+    let prompt = addPrompt()
+    const ids = new Map<string, string>()
+    if (mode === 'match') {
+      const [{ data: wines, error: wErr }, { data: bottles, error: bErr }] = await Promise.all([
+        db.from('wines').select('id, producer, name, vintage'),
+        db.from('bottles').select('wine_id').eq('status', 'in_cellar'),
+      ])
+      if (wErr || bErr) return json({ error: `Couldn't load the cellar: ${(wErr || bErr)!.message}` }, 500)
+      const count = new Map<string, number>()
+      for (const b of bottles ?? []) count.set(b.wine_id, (count.get(b.wine_id) ?? 0) + 1)
+      const clean = (v: unknown) => String(v ?? '').replace(/[|\n]/g, ' ').slice(0, 80)
+      const lines = (wines ?? []).map((w, i) => {
+        const id = `W${i + 1}`
+        ids.set(id, w.id)
+        return `${id} | ${clean(w.producer)} | ${clean(w.name)} | ${w.vintage ?? 'NV'} | ${count.get(w.id) ?? 0}`
+      })
+      prompt = matchPrompt(lines.join('\n'))
+    }
+
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
@@ -57,13 +93,13 @@ Deno.serve(async (req) => {
       },
       body: JSON.stringify({
         model: 'claude-sonnet-5-5',
-        max_tokens: 800,
+        max_tokens: 1000,
         messages: [
           {
             role: 'user',
             content: [
               { type: 'image', source: { type: 'base64', media_type: mediaType, data: image } },
-              { type: 'text', text: PROMPT },
+              { type: 'text', text: prompt },
             ],
           },
         ],
@@ -73,8 +109,27 @@ Deno.serve(async (req) => {
 
     const data = await res.json()
     const text: string = data.content?.find((c: { type: string }) => c.type === 'text')?.text ?? '{}'
-    const match = text.match(/\{[\s\S]*\}/)
-    return json(JSON.parse(match ? match[0] : '{}'))
+    const found = text.match(/\{[\s\S]*\}/)
+    const out = JSON.parse(found ? found[0] : '{}')
+
+    // Only keep a sensible label box.
+    const b = out.label_box
+    const ok = b && [b.x, b.y, b.w, b.h].every((v: unknown) => typeof v === 'number' && v >= 0 && v <= 1) && b.w > 0.05 && b.h > 0.05
+    const result: Record<string, unknown> = {
+      producer: out.producer ?? null,
+      name: out.name ?? null,
+      vintage: out.vintage ?? null,
+      varietal: out.varietal ?? null,
+      region: out.region ?? null,
+      country: out.country ?? null,
+      notes: out.notes ?? null,
+      box: ok ? { x: b.x, y: b.y, w: b.w, h: b.h } : null,
+    }
+    if (mode === 'match') {
+      result.match = ids.get(out.match) ?? null
+      result.similar = (Array.isArray(out.similar) ? out.similar : []).map((id: string) => ids.get(id)).filter(Boolean)
+    }
+    return json(result)
   } catch (err) {
     return json({ error: String(err) }, 500)
   }

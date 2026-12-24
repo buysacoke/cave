@@ -3,14 +3,18 @@ import {
   supabase,
   wineTitle,
   formatDate,
-  logEvent,
   friendlyError,
-  functionError,
-  shrinkPhoto,
   rememberedWho,
-  rememberWho,
+  readLabel,
+  createWine,
+  addBottle,
+  openBottle,
+  undoOpen,
+  linkSticker,
+  hasSticker,
+  photoUrl,
 } from './lib.js'
-import { Button, Header, Field, ErrorNote, WineCard } from './ui.jsx'
+import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, EMPTY_WINE } from './ui.jsx'
 
 export default function Sticker({ code }) {
   const [bottle, setBottle] = useState(undefined) // undefined = loading, null = unused sticker
@@ -55,21 +59,13 @@ function InCellar({ bottle, onChanged }) {
   async function open() {
     setBusy(true)
     setError(null)
-    rememberWho(who.trim())
-    // Only flips a bottle that is still in the cellar, so a double scan does nothing.
-    const { data, error } = await supabase
-      .from('bottles')
-      .update({ status: 'opened', opened_at: new Date().toISOString(), opened_by: who.trim() || null })
-      .eq('code', bottle.code)
-      .eq('status', 'in_cellar')
-      .select()
-    if (error) {
-      setError(friendlyError(error.message))
+    try {
+      await openBottle(bottle.code, who)
+      onChanged()
+    } catch (err) {
+      setError(err.message)
       setBusy(false)
-      return
     }
-    if (data?.length) await logEvent(bottle.code, 'opened', who.trim())
-    onChanged()
   }
 
   return (
@@ -101,19 +97,13 @@ function Opened({ bottle, onChanged }) {
 
   async function undo() {
     setBusy(true)
-    const { data, error } = await supabase
-      .from('bottles')
-      .update({ status: 'in_cellar', opened_at: null, opened_by: null })
-      .eq('code', bottle.code)
-      .eq('status', 'opened')
-      .select()
-    if (error) {
-      setError(friendlyError(error.message))
+    try {
+      await undoOpen(bottle.code)
+      onChanged()
+    } catch (err) {
+      setError(err.message)
       setBusy(false)
-      return
     }
-    if (data?.length) await logEvent(bottle.code, 'undo_open', rememberedWho())
-    onChanged()
   }
 
   return (
@@ -134,88 +124,55 @@ function Opened({ bottle, onChanged }) {
   )
 }
 
-const EMPTY = { producer: '', name: '', vintage: '', varietal: '', region: '', country: '', notes: '' }
-
 function AddBottle({ code, onSaved }) {
-  const [mode, setMode] = useState('photo') // photo | existing
-  const [form, setForm] = useState(EMPTY)
-  const [photoPath, setPhotoPath] = useState(null)
-  const [preview, setPreview] = useState(null)
+  const [mode, setMode] = useState('photo') // photo | existing | link
+  const [form, setForm] = useState(EMPTY_WINE)
+  const [shot, setShot] = useState(null)
   const [location, setLocation] = useState('')
   const [status, setStatus] = useState(null)
   const [error, setError] = useState(null)
   const [wines, setWines] = useState([])
+  const [unstickered, setUnstickered] = useState([])
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState(null)
 
   useEffect(() => {
-    if (mode !== 'existing' || wines.length) return
-    supabase
-      .from('wines')
-      .select('*')
-      .order('producer')
-      .then(({ data }) => setWines(data || []))
+    if (mode === 'existing' && !wines.length) {
+      supabase.from('wines').select('*').order('producer').then(({ data }) => setWines(data || []))
+    }
+    if (mode === 'link') {
+      supabase
+        .from('bottles')
+        .select('*, wine:wines(*)')
+        .eq('status', 'in_cellar')
+        .order('added_at', { ascending: false })
+        .then(({ data }) => setUnstickered((data || []).filter((b) => !hasSticker(b.code))))
+    }
   }, [mode, wines.length])
 
-  async function onPhoto(e) {
-    const file = e.target.files?.[0]
-    if (!file) return
+  async function onPhoto(file) {
     setError(null)
     try {
-      setStatus('Shrinking photo…')
-      const { blob, base64 } = await shrinkPhoto(file)
-      setPreview(URL.createObjectURL(blob))
-      setStatus('Reading the label…')
-      const path = `${code}-${Date.now()}.jpg`
-      const [upload, identify] = await Promise.all([
-        supabase.storage.from('labels').upload(path, blob, { contentType: 'image/jpeg' }),
-        supabase.functions.invoke('identify', { body: { image: base64, mediaType: 'image/jpeg' } }),
-      ])
-      if (upload.error) throw new Error(`Photo upload failed: ${upload.error.message}`)
-      setPhotoPath(path)
-      if (identify.error) {
-        throw new Error(`Couldn't read the label: ${await functionError(identify.error)} You can fill it in by hand.`)
-      }
-      const w = identify.data || {}
-      setForm({
-        producer: w.producer || '',
-        name: w.name || '',
-        vintage: w.vintage ? String(w.vintage) : '',
-        varietal: w.varietal || '',
-        region: w.region || '',
-        country: w.country || '',
-        notes: w.notes || '',
-      })
-      setStatus(null)
+      const r = await readLabel(file, { mode: 'add', tag: code, onStatus: setStatus })
+      setShot(r)
+      setForm(r.fields)
+      if (r.error) setError(`Couldn't read the label: ${r.error} You can fill it in by hand.`)
     } catch (err) {
-      setStatus(null)
       setError(err.message)
     }
+    setStatus(null)
   }
 
   async function save() {
     setError(null)
     setStatus('Saving…')
     try {
-      let wineId = picked?.id
-      if (!wineId) {
-        const { data, error } = await supabase
-          .from('wines')
-          .insert({
-            ...form,
-            vintage: form.vintage ? parseInt(form.vintage, 10) : null,
-            label_photo_path: photoPath,
-          })
-          .select()
-          .single()
-        if (error) throw error
-        wineId = data.id
+      if (mode === 'link') {
+        await linkSticker(picked.code, code)
+      } else {
+        const wineId = mode === 'existing' ? picked.id : (await createWine(form, shot?.photoPath)).id
+        await addBottle({ code, wineId, location })
       }
-      const { error } = await supabase
-        .from('bottles')
-        .insert({ code, wine_id: wineId, location: location.trim() || null })
-      if (error) throw error
-      await logEvent(code, 'added', rememberedWho())
       onSaved()
     } catch (err) {
       setStatus(null)
@@ -223,58 +180,54 @@ function AddBottle({ code, onSaved }) {
     }
   }
 
-  const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }))
-  const canSave = picked || form.producer || form.name
-  const filtered = wines.filter((w) =>
-    `${w.producer} ${w.name} ${w.vintage ?? ''} ${w.varietal ?? ''}`.toLowerCase().includes(query.toLowerCase()),
+  const canSave = mode === 'photo' ? form.producer || form.name : picked
+  const q = query.toLowerCase()
+  const filteredWines = wines.filter((w) =>
+    `${w.producer} ${w.name} ${w.vintage ?? ''} ${w.varietal ?? ''}`.toLowerCase().includes(q),
   )
+  const filteredBottles = unstickered.filter((b) =>
+    `${b.code} ${b.wine?.producer} ${b.wine?.name} ${b.wine?.vintage ?? ''}`.toLowerCase().includes(q),
+  )
+  const hint = {
+    photo: 'A wine that is not in the cellar yet.',
+    existing: 'Another bottle of a wine that is already in the cellar.',
+    link: 'This bottle is already in the cellar, it just had no sticker. Pick it below.',
+  }[mode]
 
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-serif text-3xl leading-tight">New bottle</p>
-        <p className="text-muted">Add a wine to sticker {code}.</p>
+        <p className="font-serif text-3xl leading-tight">New sticker</p>
+        <p className="text-muted">Sticker {code} isn't on a bottle yet. What is it going on?</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 rounded-full bg-sand p-1 text-sm font-medium">
-        {[
+      <Tabs
+        value={mode}
+        onChange={(m) => {
+          setMode(m)
+          setPicked(null)
+          setQuery('')
+          setError(null)
+        }}
+        options={[
           ['photo', 'New wine'],
-          ['existing', 'Already have it'],
-        ].map(([m, label]) => (
-          <button
-            key={m}
-            onClick={() => {
-              setMode(m)
-              setPicked(null)
-            }}
-            className={`rounded-full py-2 ${mode === m ? 'bg-card shadow-sm' : 'text-muted'}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+          ['existing', 'Another bottle'],
+          ['link', 'Already in cellar'],
+        ]}
+      />
+      <p className="-mt-2 text-sm text-muted">{hint}</p>
 
       {mode === 'photo' && (
         <div className="flex flex-col gap-4">
-          <label className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-line bg-card p-6 text-center">
-            {preview ? (
-              <img src={preview} alt="Label" className="max-h-64 rounded-lg" />
-            ) : (
-              <span className="font-serif text-xl">Take a photo of the label</span>
-            )}
-            <span className="text-sm text-muted">{preview ? 'Tap to retake' : 'Claude will fill in the details'}</span>
-            <input type="file" accept="image/*" capture="environment" className="hidden" onChange={onPhoto} />
-          </label>
+          <PhotoPicker
+            preview={shot?.preview}
+            prompt="Take a photo of the label"
+            hint="Claude will fill in the details"
+            onFile={onPhoto}
+            disabled={!!status}
+          />
           {status && <p className="text-center text-muted">{status}</p>}
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Producer" value={form.producer} onChange={set('producer')} wide />
-            <Field label="Wine" value={form.name} onChange={set('name')} wide />
-            <Field label="Vintage" value={form.vintage} onChange={set('vintage')} inputMode="numeric" />
-            <Field label="Varietal" value={form.varietal} onChange={set('varietal')} />
-            <Field label="Region" value={form.region} onChange={set('region')} />
-            <Field label="Country" value={form.country} onChange={set('country')} />
-            <Field label="Notes" value={form.notes} onChange={set('notes')} multiline wide />
-          </div>
+          <WineFields form={form} setForm={setForm} />
         </div>
       )}
 
@@ -282,7 +235,7 @@ function AddBottle({ code, onSaved }) {
         <div className="flex flex-col gap-3">
           <Field label="Search the cellar" value={query} onChange={setQuery} placeholder="Producer, wine, vintage" />
           <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
-            {filtered.map((w) => (
+            {filteredWines.map((w) => (
               <button
                 key={w.id}
                 onClick={() => setPicked(w)}
@@ -292,15 +245,46 @@ function AddBottle({ code, onSaved }) {
                 <span className="text-muted"> {w.vintage || ''}</span>
               </button>
             ))}
-            {!filtered.length && <p className="text-sm text-muted">No matches yet.</p>}
+            {!filteredWines.length && <p className="text-sm text-muted">No matches yet.</p>}
           </div>
         </div>
       )}
 
-      <Field label="Where is it? (optional)" value={location} onChange={setLocation} placeholder="Rack 2, top shelf" />
+      {mode === 'link' && (
+        <div className="flex flex-col gap-3">
+          <Field label="Search bottles without a sticker" value={query} onChange={setQuery} placeholder="Producer, wine, number" />
+          <div className="flex max-h-96 flex-col gap-2 overflow-y-auto">
+            {filteredBottles.map((b) => (
+              <button
+                key={b.code}
+                onClick={() => setPicked(b)}
+                className={`flex items-center gap-3 rounded-xl border p-2 text-left ${picked?.code === b.code ? 'border-wine bg-card' : 'border-line'}`}
+              >
+                {photoUrl(b.wine?.label_photo_path) ? (
+                  <img src={photoUrl(b.wine.label_photo_path)} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
+                ) : (
+                  <span className="h-12 w-12 shrink-0 rounded-lg bg-sand" />
+                )}
+                <span>
+                  <span className="block font-medium">{wineTitle(b.wine)}</span>
+                  <span className="text-sm text-muted">
+                    {b.wine?.vintage || 'NV'}, No. {b.code}
+                    {b.location ? `, ${b.location}` : ''}
+                  </span>
+                </span>
+              </button>
+            ))}
+            {!filteredBottles.length && <p className="text-sm text-muted">Every bottle in the cellar already has a sticker.</p>}
+          </div>
+        </div>
+      )}
+
+      {mode !== 'link' && (
+        <Field label="Where is it? (optional)" value={location} onChange={setLocation} placeholder="Wine fridge, top shelf" />
+      )}
       {error && <ErrorNote message={error} />}
-      <Button onClick={save} disabled={!canSave || status === 'Saving…'}>
-        Add to the cellar
+      <Button onClick={save} disabled={!canSave || !!status}>
+        {status === 'Saving…' ? 'Saving…' : mode === 'link' ? `Put sticker ${code} on this bottle` : 'Add to the cellar'}
       </Button>
     </div>
   )

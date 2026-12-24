@@ -85,3 +85,140 @@ export const rememberWho = (who) => {
     /* private browsing */
   }
 }
+
+// Bottles added by photo (no sticker yet) get numbers from 1001 up.
+// Printed stickers are 001 to 312, so the two never collide.
+export const PHOTO_CODE_START = 1001
+export const hasSticker = (code) => Number(code) < 1000
+
+export const LOCATIONS = { fridge: 'Wine fridge', cave: 'Wine cave' }
+
+// Crop a photo to the label box Claude found, with some margin. Falls back to the full photo.
+async function cropToBox(blob, box) {
+  if (!box) return blob
+  const bitmap = await createImageBitmap(blob)
+  const W = bitmap.width
+  const H = bitmap.height
+  const padX = box.w * 0.15
+  const padY = box.h * 0.15
+  const x0 = Math.max(0, (box.x - padX) * W)
+  const y0 = Math.max(0, (box.y - padY) * H)
+  const x1 = Math.min(W, (box.x + box.w + padX) * W)
+  const y1 = Math.min(H, (box.y + box.h + padY) * H)
+  const w = Math.round(x1 - x0)
+  const h = Math.round(y1 - y0)
+  if (w < W * 0.15 || h < H * 0.15) return blob // box too small to trust
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  canvas.getContext('2d').drawImage(bitmap, x0, y0, w, h, 0, 0, w, h)
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b || blob), 'image/jpeg', 0.88))
+}
+
+export function fieldsFrom(w = {}) {
+  return {
+    producer: w.producer || '',
+    name: w.name || '',
+    vintage: w.vintage ? String(w.vintage) : '',
+    varietal: w.varietal || '',
+    region: w.region || '',
+    country: w.country || '',
+    notes: w.notes || '',
+  }
+}
+
+// Photo -> Claude -> cropped photo saved to storage.
+// Returns { fields, match, similar, photoPath, preview, error }. error is set if Claude couldn't read it,
+// in which case the full photo is still saved so the form can be filled in by hand.
+export async function readLabel(file, { mode = 'add', tag = 'scan', onStatus = () => {} } = {}) {
+  onStatus('Shrinking photo…')
+  const { blob, base64 } = await shrinkPhoto(file)
+  onStatus('Reading the label…')
+  const res = await supabase.functions.invoke('identify', { body: { image: base64, mediaType: 'image/jpeg', mode } })
+  let error = null
+  let data = {}
+  if (res.error) error = await functionError(res.error)
+  else data = res.data || {}
+  const cropped = await cropToBox(blob, data.box)
+  onStatus('Saving the photo…')
+  const photoPath = `${tag}-${Date.now()}.jpg`
+  const upload = await supabase.storage.from('labels').upload(photoPath, cropped, { contentType: 'image/jpeg' })
+  if (upload.error) throw new Error(friendlyError(`Photo upload failed: ${upload.error.message}`))
+  return {
+    fields: fieldsFrom(data),
+    match: data.match || null,
+    similar: data.similar || [],
+    photoPath,
+    preview: URL.createObjectURL(cropped),
+    error,
+  }
+}
+
+export async function createWine(fields, photoPath) {
+  const { data, error } = await supabase
+    .from('wines')
+    .insert({
+      ...fields,
+      vintage: fields.vintage ? parseInt(fields.vintage, 10) : null,
+      label_photo_path: photoPath || null,
+    })
+    .select()
+    .single()
+  if (error) throw new Error(friendlyError(error.message))
+  return data
+}
+
+// Add a bottle. With no code, it gets the next free photo number (1001 and up).
+export async function addBottle({ wineId, location, code }) {
+  let next = code
+  if (!next) {
+    const { data, error } = await supabase.from('bottles').select('code')
+    if (error) throw new Error(friendlyError(error.message))
+    const nums = (data || []).map((b) => Number(b.code)).filter((n) => n >= PHOTO_CODE_START)
+    next = String(nums.length ? Math.max(...nums) + 1 : PHOTO_CODE_START)
+  }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { error } = await supabase
+      .from('bottles')
+      .insert({ code: next, wine_id: wineId, location: location?.trim() || null })
+    if (!error) {
+      await logEvent(next, 'added', rememberedWho())
+      return next
+    }
+    if (code || error.code !== '23505') throw new Error(friendlyError(error.message))
+    next = String(Number(next) + 1) // someone else took that number a moment ago
+  }
+  throw new Error('Could not find a free bottle number. Try again.')
+}
+
+// Mark a bottle opened. Only flips a bottle that is still in the cellar, so a double scan does nothing.
+export async function openBottle(code, who) {
+  rememberWho((who || '').trim())
+  const { data, error } = await supabase
+    .from('bottles')
+    .update({ status: 'opened', opened_at: new Date().toISOString(), opened_by: (who || '').trim() || null })
+    .eq('code', code)
+    .eq('status', 'in_cellar')
+    .select()
+  if (error) throw new Error(friendlyError(error.message))
+  if (data?.length) await logEvent(code, 'opened', who)
+}
+
+export async function undoOpen(code) {
+  const { data, error } = await supabase
+    .from('bottles')
+    .update({ status: 'in_cellar', opened_at: null, opened_by: null })
+    .eq('code', code)
+    .eq('status', 'opened')
+    .select()
+  if (error) throw new Error(friendlyError(error.message))
+  if (data?.length) await logEvent(code, 'undo_open', rememberedWho())
+}
+
+// Give a bottle that has no sticker yet the number of the sticker just put on it.
+export async function linkSticker(oldCode, newCode) {
+  const { error } = await supabase.from('bottles').update({ code: newCode }).eq('code', oldCode)
+  if (error) throw new Error(friendlyError(error.message))
+  await supabase.from('events').update({ code: newCode }).eq('code', oldCode)
+  await logEvent(newCode, 'edited', rememberedWho())
+}

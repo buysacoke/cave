@@ -69,3 +69,65 @@ export function WineCard({ wine, location }) {
     </div>
   )
 }
+
+export const EMPTY_WINE = { producer: '', name: '', vintage: '', varietal: '', region: '', country: '', notes: '' }
+
+export function WineFields({ form, setForm }) {
+  const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }))
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <Field label="Producer" value={form.producer} onChange={set('producer')} wide />
+      <Field label="Wine" value={form.name} onChange={set('name')} wide />
+      <Field label="Vintage" value={form.vintage} onChange={set('vintage')} inputMode="numeric" />
+      <Field label="Varietal" value={form.varietal} onChange={set('varietal')} />
+      <Field label="Region" value={form.region} onChange={set('region')} />
+      <Field label="Country" value={form.country} onChange={set('country')} />
+      <Field label="Notes" value={form.notes} onChange={set('notes')} multiline wide />
+    </div>
+  )
+}
+
+export function PhotoPicker({ preview, prompt, hint, onFile, disabled }) {
+  return (
+    <label
+      className={`flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-line bg-card p-6 text-center ${disabled ? 'pointer-events-none opacity-60' : ''}`}
+    >
+      {preview ? (
+        <img src={preview} alt="Label" className="max-h-64 rounded-lg" />
+      ) : (
+        <span className="font-serif text-2xl">{prompt}</span>
+      )}
+      <span className="text-sm text-muted">{preview ? 'Tap to retake' : hint}</span>
+      <input
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) onFile(f)
+        }}
+      />
+    </label>
+  )
+}
+
+export function Tabs({ value, onChange, options }) {
+  return (
+    <div
+      className="grid gap-1 rounded-full bg-sand p-1 text-sm font-medium"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
+      {options.map(([v, label]) => (
+        <button
+          key={v}
+          onClick={() => onChange(v)}
+          className={`rounded-full px-2 py-2 leading-tight ${value === v ? 'bg-card shadow-sm' : 'text-muted'}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}

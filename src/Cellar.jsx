@@ -70,6 +70,13 @@ export default function Cellar() {
         </form>
       </div>
 
+      <a
+        href={`${import.meta.env.BASE_URL}?scan=1`}
+        className="flex min-h-14 items-center justify-center rounded-2xl bg-wine px-5 text-lg font-semibold text-card"
+      >
+        Scan a bottle
+      </a>
+
       <div className="grid grid-cols-2 gap-2 rounded-full bg-sand p-1 text-sm font-medium">
         {[
           ['cellar', 'Cellar'],
@@ -115,6 +122,7 @@ export default function Cellar() {
                     <li key={b.code} className="flex justify-between py-1">
                       <a href={stickerUrl(b.code)} className="font-semibold text-wine underline underline-offset-4">
                         No. {b.code}
+                        {Number(b.code) >= 1000 ? ' (no sticker)' : ''}
                       </a>
                       <span className="text-muted">{b.location || `added ${formatDate(b.added_at)}`}</span>
                     </li>

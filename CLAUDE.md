@@ -27,6 +27,8 @@ A wine cellar inventory for one household. Every bottle carries a numbered QR st
 - The number is also printed on the sticker, so a code can be typed in if a QR is damaged.
 - These URLs are permanent. Never change the `?b=` parameter or the `/cave/` path.
 - A code with no row in `bottles` is an unused sticker.
+- Bottles added by photo, with no sticker yet, get numbers from `1001` up so they never collide with printed stickers. Scanning an unused sticker offers "Already in cellar", which renames such a bottle (and its events) to the sticker's code.
+- Location posters encode `https://buysacoke.com/cave/?scan=fridge` and `?scan=cave`. They open the scan view with the location pre-filled.
 
 ## Data model
 
@@ -75,7 +77,16 @@ Enforced in the database by `supabase/limits.sql` (triggers, a private `cave_usa
 
 ## Views
 
-One single-page app. If the URL has `?b=`, show the sticker view. Otherwise show the cellar.
+One single-page app. If the URL has `?b=`, show the sticker view. If it has `?scan=`, show the scan view. Otherwise show the cellar.
+
+### Scan view (`?scan=1`, `?scan=fridge`, `?scan=cave`)
+
+Photo path for bottles with no sticker, or people who don't scan stickers.
+
+- Take a label photo. `identify` runs in `match` mode: it gets the cellar's wine list and says which wine this is (same producer, wine and vintage), or none.
+- Match: show the wine, how many bottles are in the cellar, and "I'm opening this bottle" (prefers a bottle with no sticker, with a picker when there are several), or "I'm adding another bottle of this".
+- No match: show close wines to pick from, or a prefilled form to add it as a new wine.
+- Every label photo is cropped to the label box `identify` returns, with margin, before it is saved.
 
 ### Sticker view (`?b=042`)
 
@@ -96,15 +107,17 @@ Opening must be idempotent: update only where `status = 'in_cellar'`, so a doubl
 - Tap a wine to see its bottles, codes and history.
 - A "History" tab listing recent events.
 - A box to type a sticker number and jump to `?b={code}`.
+- A "Scan a bottle" button that opens the scan view.
 
 That's the whole UI. No settings page.
 
 ## Edge Function: `identify`
 
 - Deploy with `--no-verify-jwt`, and return CORS headers for `https://buysacoke.com`.
-- Input: a Storage path or a base64 image.
-- Send the image to Claude and ask for JSON only: producer, name, vintage, varietal, region, country, notes (2 to 3 sentences on style and food pairings).
-- Return the JSON. Nothing is saved here. The client saves after the user confirms.
+- Input: a base64 image and `mode` (`add` or `match`).
+- Send the image to Claude and ask for JSON only: producer, name, vintage, varietal, region, country, notes (2 to 3 sentences on style and food pairings), and the label's bounding box as fractions of the image.
+- In `match` mode it also sends the cellar's wine list (short IDs, producer, wine, vintage, bottle count) and returns `match` (a wine id or null) and `similar` (up to 3 wine ids).
+- Counts against the daily label-read limit before calling Claude. Nothing is saved here. The client saves after the user confirms.
 
 ## Edge Function: `audit`
 

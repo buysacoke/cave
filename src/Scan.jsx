@@ -1,0 +1,346 @@
+import { useState } from 'react'
+import {
+  supabase,
+  wineTitle,
+  readLabel,
+  createWine,
+  addBottle,
+  openBottle,
+  undoOpen,
+  hasSticker,
+  rememberedWho,
+  friendlyError,
+  stickerUrl,
+} from './lib.js'
+import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, EMPTY_WINE } from './ui.jsx'
+
+// Photo path: photograph a label, and the app finds it in the cellar (to open it) or adds it.
+export default function Scan({ location: placeLocation }) {
+  const [step, setStep] = useState('start') // start | reading | match | new | opened | added
+  const [status, setStatus] = useState(null)
+  const [error, setError] = useState(null)
+  const [shot, setShot] = useState(null) // result of readLabel
+  const [wine, setWine] = useState(null) // matched wine
+  const [bottles, setBottles] = useState([]) // its bottles in the cellar
+  const [similar, setSimilar] = useState([])
+  const [form, setForm] = useState(EMPTY_WINE)
+  const [location, setLocation] = useState(placeLocation || '')
+  const [done, setDone] = useState(null) // { code, wine }
+
+  function reset() {
+    setStep('start')
+    setStatus(null)
+    setError(null)
+    setShot(null)
+    setWine(null)
+    setBottles([])
+    setSimilar([])
+    setForm(EMPTY_WINE)
+    setDone(null)
+  }
+
+  async function showMatch(wineId) {
+    const [w, b] = await Promise.all([
+      supabase.from('wines').select('*').eq('id', wineId).single(),
+      supabase.from('bottles').select('*').eq('wine_id', wineId).eq('status', 'in_cellar').order('added_at'),
+    ])
+    if (w.error) throw new Error(friendlyError(w.error.message))
+    setWine(w.data)
+    setBottles(b.data || [])
+    setStep('match')
+  }
+
+  async function onFile(file) {
+    reset()
+    setStep('reading')
+    try {
+      const r = await readLabel(file, { mode: 'match', tag: 'scan', onStatus: setStatus })
+      setShot(r)
+      setForm(r.fields)
+      if (r.similar.length) {
+        const { data } = await supabase.from('wines').select('*').in('id', r.similar)
+        setSimilar(data || [])
+      }
+      if (r.error) {
+        setError(`Couldn't read the label: ${r.error} You can fill it in by hand.`)
+        setStep('new')
+      } else if (r.match) {
+        await showMatch(r.match)
+      } else {
+        setStep('new')
+      }
+    } catch (err) {
+      setError(err.message)
+      setStep('start')
+    }
+    setStatus(null)
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Header />
+      {placeLocation && (
+        <p className="-mt-3 text-xs font-semibold tracking-[0.16em] text-muted uppercase">{placeLocation}</p>
+      )}
+
+      {(step === 'start' || step === 'reading') && (
+        <div className="flex flex-col gap-4">
+          <div>
+            <p className="font-serif text-3xl leading-tight">Taking or adding a bottle?</p>
+            <p className="text-muted">Take a photo of the label and Cave will find it.</p>
+          </div>
+          <PhotoPicker
+            prompt="Take a photo of the label"
+            hint="Front label, as straight on as you can"
+            onFile={onFile}
+            disabled={step === 'reading'}
+          />
+          {status && <p className="text-center text-muted">{status}</p>}
+          <p className="text-sm text-muted">
+            Bottle has a numbered Cave sticker? Scan the sticker with your camera instead, it's faster.
+          </p>
+        </div>
+      )}
+
+      {step === 'match' && wine && (
+        <MatchView
+          wine={wine}
+          bottles={bottles}
+          shot={shot}
+          location={location}
+          onOpened={(code) => {
+            setDone({ code, wine })
+            setStep('opened')
+          }}
+          onAdded={(code) => {
+            setDone({ code, wine })
+            setStep('added')
+          }}
+          onNotIt={() => {
+            setWine(null)
+            setStep('new')
+          }}
+        />
+      )}
+
+      {step === 'new' && (
+        <NewView
+          shot={shot}
+          form={form}
+          setForm={setForm}
+          similar={similar}
+          location={location}
+          setLocation={setLocation}
+          onPickSimilar={async (id) => {
+            setError(null)
+            try {
+              await showMatch(id)
+            } catch (err) {
+              setError(err.message)
+            }
+          }}
+          onAdded={(code, w) => {
+            setDone({ code, wine: w })
+            setStep('added')
+          }}
+        />
+      )}
+
+      {step === 'opened' && done && <OpenedView done={done} onScanAnother={reset} />}
+      {step === 'added' && done && <AddedView done={done} onScanAnother={reset} />}
+
+      {error && <ErrorNote message={error} />}
+      <a href={import.meta.env.BASE_URL} className="text-center text-sm text-muted underline underline-offset-4">
+        See the whole cellar
+      </a>
+    </div>
+  )
+}
+
+function YourPhoto({ shot }) {
+  if (!shot?.preview) return null
+  return (
+    <div className="flex items-center gap-3 text-sm text-muted">
+      <img src={shot.preview} alt="Your photo" className="h-16 w-16 rounded-lg object-cover" />
+      <span>Your photo</span>
+    </div>
+  )
+}
+
+function MatchView({ wine, bottles, shot, location, onOpened, onAdded, onNotIt }) {
+  // Prefer a bottle without a sticker: one with a sticker would normally be scanned by its sticker.
+  const ordered = [...bottles].sort((a, b) => Number(hasSticker(a.code)) - Number(hasSticker(b.code)))
+  const [code, setCode] = useState(ordered[0]?.code || null)
+  const [confirming, setConfirming] = useState(false)
+  const [who, setWho] = useState(rememberedWho())
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const n = bottles.length
+
+  async function run(fn) {
+    setBusy(true)
+    setError(null)
+    try {
+      await fn()
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="font-serif text-3xl leading-tight">{n ? 'Found it in the cellar' : "You've had this one before"}</p>
+      <WineCard wine={wine} />
+      <YourPhoto shot={shot} />
+      <p className="text-muted">
+        {n === 0 && 'None are in the cellar right now.'}
+        {n === 1 && 'This is the only bottle of it in the cellar.'}
+        {n > 1 && `There are ${n} bottles of it in the cellar. Opening one leaves ${n - 1}.`}
+      </p>
+
+      {n > 0 && !confirming && <Button onClick={() => setConfirming(true)}>I'm opening this bottle</Button>}
+      {n > 0 && confirming && (
+        <div className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-5">
+          <p className="font-serif text-2xl leading-tight">Open {wineTitle(wine)}?</p>
+          {n > 1 && (
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold tracking-wide text-muted uppercase">Which bottle</span>
+              <select
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                className="rounded-xl border border-line bg-card px-3 py-2.5 text-base"
+              >
+                {ordered.map((b) => (
+                  <option key={b.code} value={b.code}>
+                    No. {b.code}
+                    {hasSticker(b.code) ? ' (has a sticker)' : ''}
+                    {b.location ? `, ${b.location}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <Field label="Who's opening? (optional)" value={who} onChange={setWho} placeholder="Your name" />
+          <Button disabled={busy} onClick={() => run(async () => { await openBottle(code, who); onOpened(code) })}>
+            {busy ? 'Saving…' : 'Yes, open it'}
+          </Button>
+          <button className="text-sm text-muted underline underline-offset-4" onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+        </div>
+      )}
+
+      <Button
+        variant={n ? 'ghost' : 'primary'}
+        disabled={busy}
+        onClick={() => run(async () => onAdded(await addBottle({ wineId: wine.id, location })))}
+      >
+        {n ? "I'm adding another bottle of this" : 'Add a bottle of this wine'}
+      </Button>
+      <button className="text-sm text-muted underline underline-offset-4" onClick={onNotIt}>
+        That's not the right wine
+      </button>
+      {error && <ErrorNote message={error} />}
+    </div>
+  )
+}
+
+function NewView({ shot, form, setForm, similar, location, setLocation, onPickSimilar, onAdded }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+
+  async function save() {
+    setBusy(true)
+    setError(null)
+    try {
+      const w = await createWine(form, shot?.photoPath)
+      onAdded(await addBottle({ wineId: w.id, location }), w)
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <p className="font-serif text-3xl leading-tight">Not in the cellar yet</p>
+        <p className="text-muted">Check the details, then add it.</p>
+      </div>
+      {shot?.preview && <img src={shot.preview} alt="Label" className="max-h-64 self-center rounded-xl" />}
+      {similar.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-semibold">Or is it one of these?</p>
+          {similar.map((w) => (
+            <button key={w.id} onClick={() => onPickSimilar(w.id)} className="rounded-xl border border-line p-3 text-left">
+              <span className="font-medium">{wineTitle(w)}</span>
+              <span className="text-muted"> {w.vintage || 'NV'}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <WineFields form={form} setForm={setForm} />
+      <Field label="Where is it? (optional)" value={location} onChange={setLocation} placeholder="Wine fridge, top shelf" />
+      {error && <ErrorNote message={error} />}
+      <Button onClick={save} disabled={busy || !(form.producer || form.name)}>
+        {busy ? 'Adding…' : 'Add to the cellar'}
+      </Button>
+    </div>
+  )
+}
+
+function OpenedView({ done, onScanAnother }) {
+  const [undone, setUndone] = useState(false)
+  const [error, setError] = useState(null)
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="rounded-2xl border border-line bg-card p-5 text-center">
+        <p className="font-serif text-3xl">{undone ? 'Put back.' : 'Enjoy it.'}</p>
+        <p className="mt-1 text-muted">
+          {wineTitle(done.wine)} (No. {done.code}) {undone ? 'is back in the cellar.' : 'is out of the cellar.'}
+        </p>
+      </div>
+      {!undone && (
+        <Button
+          variant="ghost"
+          onClick={async () => {
+            try {
+              await undoOpen(done.code)
+              setUndone(true)
+            } catch (err) {
+              setError(err.message)
+            }
+          }}
+        >
+          Undo, put it back
+        </Button>
+      )}
+      <Button onClick={onScanAnother}>Scan another bottle</Button>
+      {error && <ErrorNote message={error} />}
+    </div>
+  )
+}
+
+function AddedView({ done, onScanAnother }) {
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="rounded-2xl border border-line bg-card p-5 text-center">
+        <p className="font-serif text-3xl">Added.</p>
+        <p className="mt-1 text-muted">
+          {wineTitle(done.wine)} is in the cellar as{' '}
+          <a href={stickerUrl(done.code)} className="font-semibold text-wine underline underline-offset-4">
+            No. {done.code}
+          </a>
+          .
+        </p>
+        {!hasSticker(done.code) && (
+          <p className="mt-3 text-sm text-muted">
+            No sticker yet. When you put one on, scan it and choose "Already in cellar".
+          </p>
+        )}
+      </div>
+      <Button onClick={onScanAnother}>Scan another bottle</Button>
+    </div>
+  )
+}
