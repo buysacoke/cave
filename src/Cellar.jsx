@@ -1,0 +1,149 @@
+import { useEffect, useMemo, useState } from 'react'
+import { supabase, wineTitle, formatDate, normalizeCode, stickerUrl } from './lib.js'
+import { Header, Field, ErrorNote } from './ui.jsx'
+
+const KIND_LABEL = { added: 'Added', opened: 'Opened', undo_open: 'Put back', edited: 'Edited' }
+
+export default function Cellar() {
+  const [tab, setTab] = useState('cellar')
+  const [bottles, setBottles] = useState(null)
+  const [events, setEvents] = useState([])
+  const [query, setQuery] = useState('')
+  const [jump, setJump] = useState('')
+  const [open, setOpen] = useState(null)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    Promise.all([
+      supabase.from('bottles').select('*, wine:wines(*)'),
+      supabase.from('events').select('*').order('at', { ascending: false }).limit(100),
+    ]).then(([b, e]) => {
+      if (b.error || e.error) return setError((b.error || e.error).message)
+      setBottles(b.data)
+      setEvents(e.data)
+    })
+  }, [])
+
+  const groups = useMemo(() => {
+    const byWine = new Map()
+    for (const b of bottles || []) {
+      if (b.status !== 'in_cellar') continue
+      const g = byWine.get(b.wine_id) || { wine: b.wine, bottles: [] }
+      g.bottles.push(b)
+      byWine.set(b.wine_id, g)
+    }
+    const q = query.toLowerCase()
+    return [...byWine.values()]
+      .filter(({ wine: w }) =>
+        `${w?.producer} ${w?.name} ${w?.vintage ?? ''} ${w?.varietal ?? ''} ${w?.region ?? ''}`.toLowerCase().includes(q),
+      )
+      .sort((a, b) => wineTitle(a.wine).localeCompare(wineTitle(b.wine)))
+  }, [bottles, query])
+
+  const wineByCode = useMemo(() => new Map((bottles || []).map((b) => [b.code, b.wine])), [bottles])
+  const total = (bottles || []).filter((b) => b.status === 'in_cellar').length
+
+  function goToSticker(e) {
+    e.preventDefault()
+    const code = normalizeCode(jump)
+    if (code) window.location.href = stickerUrl(code)
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Header />
+      <div className="flex items-end justify-between">
+        <div>
+          <p className="font-serif text-5xl leading-none">{bottles ? total : '·'}</p>
+          <p className="text-muted">bottles in the cellar</p>
+        </div>
+        <form onSubmit={goToSticker} className="flex items-center gap-2">
+          <input
+            value={jump}
+            onChange={(e) => setJump(e.target.value)}
+            inputMode="numeric"
+            placeholder="No."
+            aria-label="Sticker number"
+            className="w-20 rounded-xl border border-line bg-card px-3 py-2 text-center"
+          />
+          <button className="rounded-xl bg-wine px-3 py-2 text-sm font-semibold text-card">Go</button>
+        </form>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 rounded-full bg-sand p-1 text-sm font-medium">
+        {[
+          ['cellar', 'Cellar'],
+          ['history', 'History'],
+        ].map(([t, label]) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={`rounded-full py-2 ${tab === t ? 'bg-card shadow-sm' : 'text-muted'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {error && <ErrorNote message={error} />}
+
+      {tab === 'cellar' && (
+        <div className="flex flex-col gap-3">
+          <Field label="Search" value={query} onChange={setQuery} placeholder="Producer, wine, vintage, grape" />
+          {bottles && !groups.length && (
+            <p className="py-8 text-center text-muted">
+              {total ? 'Nothing matches.' : 'The cellar is empty. Scan a new sticker to add a bottle.'}
+            </p>
+          )}
+          {groups.map(({ wine, bottles: bs }) => (
+            <div key={wine?.id} className="rounded-2xl border border-line bg-card">
+              <button
+                className="flex w-full items-center justify-between gap-3 p-4 text-left"
+                onClick={() => setOpen(open === wine?.id ? null : wine?.id)}
+              >
+                <span>
+                  <span className="block font-serif text-xl leading-tight">{wineTitle(wine)}</span>
+                  <span className="text-sm text-muted">
+                    {[wine?.vintage, wine?.varietal, wine?.region].filter(Boolean).join(', ')}
+                  </span>
+                </span>
+                <span className="shrink-0 rounded-full bg-sand px-3 py-1 text-sm font-semibold">{bs.length}</span>
+              </button>
+              {open === wine?.id && (
+                <ul className="border-t border-line px-4 py-3 text-sm">
+                  {bs.map((b) => (
+                    <li key={b.code} className="flex justify-between py-1">
+                      <a href={stickerUrl(b.code)} className="font-semibold text-wine underline underline-offset-4">
+                        No. {b.code}
+                      </a>
+                      <span className="text-muted">{b.location || `added ${formatDate(b.added_at)}`}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'history' && (
+        <ul className="flex flex-col divide-y divide-line rounded-2xl border border-line bg-card">
+          {!events.length && <li className="p-4 text-muted">Nothing yet.</li>}
+          {events.map((e) => (
+            <li key={e.id} className="flex items-baseline justify-between gap-3 p-4 text-sm">
+              <span>
+                <span className="font-semibold">{KIND_LABEL[e.kind] || e.kind}</span>{' '}
+                <a href={stickerUrl(e.code)} className="text-wine underline underline-offset-4">
+                  No. {e.code}
+                </a>{' '}
+                <span className="text-muted">{wineTitle(wineByCode.get(e.code))}</span>
+                {e.who && <span className="text-muted"> by {e.who}</span>}
+              </span>
+              <span className="shrink-0 text-muted">{formatDate(e.at)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

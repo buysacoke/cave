@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #f6f1ea;
+  --color-card: #fbf7f0;
+  --color-sand: #ece3d7;
+  --color-line: #d8ccbc;
+  --color-ink: #2a2220;
+  --color-muted: #6b574c;
+  --color-wine: #5b1f28;
+  --color-wine-dark: #3e141a;
+  --color-gold: #c9a66b;
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --font-sans: Inter, system-ui, sans-serif;
+}
+
+html,
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
