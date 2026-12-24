@@ -4,6 +4,8 @@ import {
   wineTitle,
   formatDate,
   logEvent,
+  friendlyError,
+  functionError,
   shrinkPhoto,
   rememberedWho,
   rememberWho,
@@ -21,7 +23,7 @@ export default function Sticker({ code }) {
       .select('*, wine:wines(*)')
       .eq('code', code)
       .maybeSingle()
-    if (error) setError(error.message)
+    if (error) setError(friendlyError(error.message))
     else setBottle(data)
   }, [code])
 
@@ -62,7 +64,7 @@ function InCellar({ bottle, onChanged }) {
       .eq('status', 'in_cellar')
       .select()
     if (error) {
-      setError(error.message)
+      setError(friendlyError(error.message))
       setBusy(false)
       return
     }
@@ -106,7 +108,7 @@ function Opened({ bottle, onChanged }) {
       .eq('status', 'opened')
       .select()
     if (error) {
-      setError(error.message)
+      setError(friendlyError(error.message))
       setBusy(false)
       return
     }
@@ -171,7 +173,9 @@ function AddBottle({ code, onSaved }) {
       ])
       if (upload.error) throw new Error(`Photo upload failed: ${upload.error.message}`)
       setPhotoPath(path)
-      if (identify.error) throw new Error(`Couldn't read the label (${identify.error.message}). Fill it in by hand.`)
+      if (identify.error) {
+        throw new Error(`Couldn't read the label: ${await functionError(identify.error)} You can fill it in by hand.`)
+      }
       const w = identify.data || {}
       setForm({
         producer: w.producer || '',
@@ -215,7 +219,7 @@ function AddBottle({ code, onSaved }) {
       onSaved()
     } catch (err) {
       setStatus(null)
-      setError(err.message)
+      setError(friendlyError(err.message))
     }
   }
 

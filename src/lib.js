@@ -31,6 +31,24 @@ export function formatDate(iso) {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+// Turn database and function errors into something readable.
+export function friendlyError(message) {
+  const m = String(message || 'Something went wrong')
+  const limit = m.match(/CAVE_LIMIT: (.*)/)
+  return limit ? limit[1] : m
+}
+
+// supabase.functions.invoke hides the function's own error text. Dig it out.
+export async function functionError(error) {
+  try {
+    const body = await error.context.json()
+    if (body?.error) return body.error
+  } catch {
+    /* not JSON */
+  }
+  return error.message
+}
+
 export async function logEvent(code, kind, who = null) {
   await supabase.from('events').insert({ code, kind, who: who || null })
 }

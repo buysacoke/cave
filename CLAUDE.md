@@ -22,7 +22,7 @@ A wine cellar inventory for one household. Every bottle carries a numbered QR st
 
 ## Stickers and URLs
 
-- Stickers are pre-printed and numbered `001` to `300`. Each QR encodes `https://buysacoke.com/cave/?b={code}`, for example `?b=042`.
+- Stickers are pre-printed and numbered `001` to `312`. Each QR encodes `https://buysacoke.com/cave/?b={code}`, for example `?b=042`.
 - Use the query string, not a path. GitHub Pages has no server-side routing, and a query string needs no 404 redirect tricks.
 - The number is also printed on the sticker, so a code can be typed in if a QR is damaged.
 - These URLs are permanent. Never change the `?b=` parameter or the `/cave/` path.
@@ -65,6 +65,14 @@ create table events (
 
 Every change to a bottle writes an `events` row. That table is the audit trail.
 
+## Daily limits
+
+Enforced in the database by `supabase/limits.sql` (triggers, a private `cave_usage` counter and a storage policy), so they hold even against direct API calls. Days are Pacific time.
+
+- 500 bottles added, 500 new wines, 20 bottles opened, 500 label reads, 500 photo uploads (5 MB max), 2000 events.
+- Triggers also set all timestamps server side, so the browser can't backdate around the counts.
+- Limit errors start with `CAVE_LIMIT:`. The app strips that prefix and shows the rest.
+
 ## Views
 
 One single-page app. If the URL has `?b=`, show the sticker view. Otherwise show the cellar.
@@ -100,14 +108,13 @@ That's the whole UI. No settings page.
 
 ## Edge Function: `audit`
 
-- Supabase Cron calls it once a day. The job is set up in the Supabase dashboard (see SETUP.md).
-- Every run: checks for anything that looks wrong (a bottle whose wine row is missing, an opened bottle with no `opened` event, events in the future).
-- On Sundays, or when a check fails, it emails both of us:
+- Supabase Cron calls it every evening at 05:00 UTC (about 9 pm Pacific). The job is set up in the Supabase dashboard (see SETUP.md).
+- Every run checks for anything that looks wrong (a bottle whose wine row is missing, an opened bottle with no `opened` event, any daily limit at 80% or more).
+- It emails both of us on any day with activity, every Sunday, and whenever a check fails:
   - Bottles in the cellar, total and by wine.
-  - Added and opened this week, with who and when.
-  - Any failed checks.
-  - Five random in-cellar sticker numbers with their wines and locations, to spot check on the shelf. This is the only way to catch a bottle taken without a scan.
-  - A CSV of the full in-cellar inventory attached, as a weekly snapshot.
+  - Everything added, opened or put back in the last 24 hours, with who and when, and today's counts against the limits.
+  - Any failed checks, at the top.
+  - Sundays only: five random in-cellar sticker numbers to spot check on the shelf (the only way to catch a bottle taken without a scan), the inventory table, and a CSV of the full inventory.
 - The Sunday email is also the heartbeat. If it doesn't arrive, something is down.
 
 ## `scripts/sticker-codes.js`

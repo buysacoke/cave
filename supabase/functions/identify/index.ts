@@ -1,6 +1,21 @@
 // Reads a wine label photo with Claude and returns structured fields.
 // Deploy: supabase functions deploy identify --no-verify-jwt
-// Secret: supabase secrets set ANTHROPIC_API_KEY=...
+//   (or paste into Edge Functions > Deploy a new function > Via Editor, then turn off JWT verification)
+// Secret: ANTHROPIC_API_KEY. SUPABASE_URL and the admin key are provided by Supabase.
+
+import { createClient } from 'npm:@supabase/supabase-js@2'
+
+// Admin key for this project. Older projects provide SUPABASE_SERVICE_ROLE_KEY,
+// newer ones provide SUPABASE_SECRET_KEYS as a JSON dictionary of named keys.
+function adminKey(): string {
+  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  if (legacy) return legacy
+  const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}')
+  return keys.default ?? Object.values(keys)[0] ?? ''
+}
+
+const DAILY_LABEL_READS = 500
+const MAX_IMAGE_BASE64 = 7_000_000 // about 5 MB of image
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -18,9 +33,20 @@ function json(body: unknown, status = 200) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
   try {
     const { image, mediaType = 'image/jpeg' } = await req.json()
-    if (!image) return json({ error: 'No image' }, 400)
+    if (typeof image !== 'string' || !image) return json({ error: 'No image' }, 400)
+    if (image.length > MAX_IMAGE_BASE64) return json({ error: 'Photo is too large' }, 413)
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mediaType)) return json({ error: 'Unsupported image type' }, 400)
+
+    // Count this read against the daily limit before spending anything on Claude.
+    const db = createClient(Deno.env.get('SUPABASE_URL')!, adminKey())
+    const { data: allowed, error: countError } = await db.rpc('cave_count_label_read', { max_per_day: DAILY_LABEL_READS })
+    if (countError) return json({ error: `Usage check failed: ${countError.message}` }, 500)
+    if (!allowed) {
+      return json({ error: `The daily limit of ${DAILY_LABEL_READS} label reads has been reached. Fill in the details by hand, or try again tomorrow.` }, 429)
+    }
 
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',

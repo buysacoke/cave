@@ -11,7 +11,7 @@ Until the app is live, scanning opens a GitHub 404 page. That's fine. You're onl
 ## 2. Supabase project
 
 1. Go to supabase.com, create a new project called `cave` (free plan, region US West). Save the database password somewhere, though the app never uses it.
-2. Open **SQL Editor**, click **New query**, paste all of `supabase/schema.sql`, and click **Run**.
+2. Open **SQL Editor**, click **New query**, paste all of `supabase/schema.sql`, and click **Run**. Choose to run it without enabling RLS. Then do the same with `supabase/limits.sql`, which adds the daily limits.
 3. Open **Project Settings > API Keys**. Copy the **Project URL** and the **publishable key** (or the legacy **anon** key). Both are safe to be public.
 4. Note the **project ref**, the random string in the Project URL (`https://<ref>.supabase.co`).
 
@@ -58,10 +58,10 @@ Check: open `https://YOUR_REF.supabase.co/functions/v1/audit?force=1` in a brows
 In the Supabase dashboard, open **Integrations > Cron** (enable it if asked), then **Create job**:
 
 - Name: `cave-audit`
-- Schedule: `0 16 * * *` (16:00 UTC, which is 8 am Pacific in winter)
+- Schedule: `0 5 * * *` (05:00 UTC, about 9 pm Pacific)
 - Type: **Supabase Edge Function**, method POST, function `audit`
 
-It runs daily and only emails on Sundays or when something looks wrong. If a Sunday email doesn't arrive, something is down.
+It runs every evening and emails on any day with activity, every Sunday, and whenever something looks wrong. If a Sunday email doesn't arrive, something is down.
 
 ## 7. End to end test with the printed sheet
 
