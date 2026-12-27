@@ -43,11 +43,73 @@ ${RULES}
 "match" is the ID of the wine in the list that is exactly this wine: same producer, same wine and same vintage. If no listed wine is exactly this wine, or you are not sure, use null. A different vintage of the same wine is NOT a match. "similar" lists up to 3 IDs of listed wines that look close (same producer or same wine in another vintage), or an empty array.`
 }
 
-function valuePrompt(list: string) {
-  return `Estimate the typical current US retail price of one 750 ml bottle for each of these wines, in US dollars. One wine per line as ID | producer | wine | vintage | region:
-${list}
+function valuePrompt(w: Record<string, unknown>) {
+  const clean = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').slice(0, 120)
+  return `Find the current typical US retail price of one 750 ml bottle of this wine:
+Producer: ${clean(w.producer)}
+Wine: ${clean(w.name)}
+Vintage: ${w.vintage ?? 'NV'}
+Region: ${clean(w.region)}
+Grape: ${clean(w.varietal)}
 
-Reply with JSON only, no prose and no code fences: an object mapping each ID to a plain number, or null if you have no idea. Example: {"V1": 45, "V2": null}`
+Search US retailer listings and wine price sites. Use at most 3 searches. Prefer this exact vintage. If you can only find other vintages, use the closest one and say so. If the wine is mostly sold by the winery, the winery's own price counts.
+
+When you are done, end your reply with JSON only, no code fences, in exactly this shape:
+{"value": number|null, "low": number|null, "high": number|null, "note": string}
+"value" is your best single estimate in US dollars. "low" and "high" are the range you saw. "note" is one short plain sentence on what it is based on, for example "Median of 4 US retail listings for the 2019 vintage." Use null for value if you found nothing useful.`
+}
+
+// Value mode: Claude searches the web for one wine's price.
+async function webValue(wine: Record<string, unknown>) {
+  const messages: unknown[] = [{ role: 'user', content: valuePrompt(wine) }]
+  let data: { content?: Array<Record<string, any>>; stop_reason?: string } = {}
+  const blocks: Array<Record<string, any>> = []
+  for (let turn = 0; turn < 4; turn++) {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'x-api-key': Deno.env.get('ANTHROPIC_API_KEY') ?? '',
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-5-5',
+        max_tokens: 2000,
+        tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3, user_location: { type: 'approximate', country: 'US' } }],
+        messages,
+      }),
+    })
+    if (!r.ok) throw new Error(`Claude API ${r.status}: ${await r.text()}`)
+    data = await r.json()
+    blocks.push(...(data.content ?? []))
+    if (data.stop_reason !== 'pause_turn') break
+    messages.push({ role: 'assistant', content: data.content }) // a long search was paused: send it back to continue
+  }
+
+  // Sources: pages Claude cited, else the first search results.
+  const seen = new Map<string, string>()
+  for (const b of blocks) {
+    for (const c of b.citations ?? []) if (c.url && !seen.has(c.url)) seen.set(c.url, c.title ?? c.url)
+  }
+  if (!seen.size) {
+    for (const b of blocks) {
+      if (b.type !== 'web_search_tool_result' || !Array.isArray(b.content)) continue
+      for (const res of b.content) if (res.url && !seen.has(res.url)) seen.set(res.url, res.title ?? res.url)
+    }
+  }
+  const sources = [...seen].slice(0, 3).map(([url, title]) => ({ url, title }))
+
+  const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n')
+  const all = text.match(/\{[^{}]*"value"[^{}]*\}/g)
+  const out = all ? JSON.parse(all[all.length - 1]) : {}
+  const money = (v: unknown) => (typeof v === 'number' && v > 0 && v < 100000 ? Math.round(v * 100) / 100 : null)
+  return {
+    value: money(out.value),
+    low: money(out.low),
+    high: money(out.high),
+    note: typeof out.note === 'string' ? out.note.slice(0, 300) : null,
+    sources,
+  }
 }
 
 function json(body: unknown, status = 200) {
@@ -78,9 +140,9 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
   try {
-    const { image, mediaType = 'image/jpeg', mode = 'add', wines: toValue } = await req.json()
+    const { image, mediaType = 'image/jpeg', mode = 'add', wine } = await req.json()
     if (mode === 'value') {
-      if (!Array.isArray(toValue) || !toValue.length || toValue.length > 60) return json({ error: 'Send 1 to 60 wines' }, 400)
+      if (!wine || typeof wine !== 'object' || !(wine.producer || wine.name)) return json({ error: 'Send one wine' }, 400)
     } else {
       if (typeof image !== 'string' || !image) return json({ error: 'No image' }, 400)
       if (image.length > MAX_IMAGE_BASE64) return json({ error: 'Photo is too large' }, 413)
@@ -97,25 +159,8 @@ Deno.serve(async (req) => {
 
     const clean = (v: unknown) => String(v ?? '').replace(/[|\n]/g, ' ').slice(0, 80)
 
-    // Value mode: estimate prices for wines already in the cellar. No photo.
-    if (mode === 'value') {
-      const ids = new Map<string, string>()
-      const lines = toValue.map((w: Record<string, unknown>, i: number) => {
-        ids.set(`V${i + 1}`, String(w.id))
-        return `V${i + 1} | ${clean(w.producer)} | ${clean(w.name)} | ${w.vintage ?? 'NV'} | ${clean(w.region)}`
-      })
-      const res = await callClaude([{ type: 'text', text: valuePrompt(lines.join('\n')) }])
-      if (!res.ok) return json({ error: `Claude API ${res.status}: ${await res.text}` }, 502)
-      const text = await res.text
-      const found = text.match(/\{[\s\S]*\}/)
-      const out = JSON.parse(found ? found[0] : '{}')
-      const values: Record<string, number | null> = {}
-      for (const [short, id] of ids) {
-        const v = out[short]
-        values[id] = typeof v === 'number' && v > 0 && v < 100000 ? Math.round(v * 100) / 100 : null
-      }
-      return json({ values })
-    }
+    // Value mode: look up one wine's price on the web. No photo.
+    if (mode === 'value') return json(await webValue(wine))
 
     // In match mode, give Claude the cellar's wine list so it can say which one this is.
     let prompt = addPrompt()

@@ -45,6 +45,9 @@ create table wines (
   label_photo_path text, -- Supabase Storage path, public bucket "labels"
   est_value numeric(10,2),  -- Claude's estimate of US retail price per bottle (values-and-remove.sql)
   est_value_at timestamptz,
+  est_value_source text,    -- claude (quick guess) | web (looked up online) | manual (typed in)  (value-sources.sql)
+  est_value_note text,      -- one line on what the value is based on
+  est_value_sources jsonb,  -- up to 3 [{url, title}] the web value came from; shown on the wine card
   created_at timestamptz default now()
 );
 
@@ -71,7 +74,8 @@ Every change to a bottle writes an `events` row. That table is the audit trail.
 
 - Before creating a wine, the app checks for an existing wine with the same producer, wine and vintage (ignoring case) and offers to add the bottle to it instead.
 - `cave_remove_bottle(code)` deletes a bottle added by mistake, only within 24 hours of adding it, logs a `removed` event, and deletes the wine if nothing else uses it.
-- Estimated values come from the label read for new wines. The cellar view asks `identify` (mode `value`) for any wine still missing one and saves it, and shows per-bottle values and a cellar total.
+- Estimated values: the label read gives a quick guess (`claude`). Then `identify` mode `value` has Claude search the web (up to 3 searches, `web_search_20250305`) for that one wine and returns value, range, a note and up to 3 sources, saved as `web`. This runs in the background right after a wine is created, and the cellar view upgrades up to 8 not-yet-checked wines per visit.
+- A value typed on the bottle page is saved as `manual` and is never replaced by a lookup. Web values always show their sources.
 
 ## Daily limits
 
@@ -120,7 +124,7 @@ That's the whole UI. No settings page.
 ## Edge Function: `identify`
 
 - Deploy with `--no-verify-jwt`, and return CORS headers for `https://buysacoke.com`.
-- Input: a base64 image and `mode` (`add` or `match`).
+- Input: a base64 image and `mode` (`add` or `match`), or `mode: 'value'` with one `wine` and no image.
 - Send the image to Claude and ask for JSON only: producer, name, vintage, varietal, region, country, notes (2 to 3 sentences on style and food pairings), and the label's bounding box as fractions of the image.
 - In `match` mode it also sends the cellar's wine list (short IDs, producer, wine, vintage, bottle count) and returns `match` (a wine id or null) and `similar` (up to 3 wine ids).
 - Counts against the daily label-read limit before calling Claude. Nothing is saved here. The client saves after the user confirms.

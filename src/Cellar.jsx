@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { supabase, wineTitle, formatDate, normalizeCode, stickerUrl, formatMoney, estimateMissingValues } from './lib.js'
+import { supabase, wineTitle, formatDate, normalizeCode, stickerUrl, formatMoney, upgradeValues, needsLookup } from './lib.js'
 import { Header, Field, ErrorNote } from './ui.jsx'
 
 const KIND_LABEL = { added: 'Added', opened: 'Opened', undo_open: 'Put back', edited: 'Sticker linked', removed: 'Removed' }
@@ -14,18 +14,15 @@ export default function Cellar() {
   const [error, setError] = useState(null)
   const [valuing, setValuing] = useState(false)
 
-  // Wines without an estimated value get one from Claude, once per visit.
+  // Wines whose value hasn't been checked online yet get looked up (a few per visit, in the background).
   useEffect(() => {
     if (!bottles || valuing) return
     const wines = [...new Map(bottles.filter((b) => b.status === 'in_cellar').map((b) => [b.wine_id, b.wine])).values()]
-    if (!wines.some((w) => w && w.est_value == null)) return
+    if (!wines.some(needsLookup)) return
     setValuing(true)
-    estimateMissingValues(wines)
-      .then((saved) => {
-        if (!Object.keys(saved).length) return
-        setBottles((bs) => bs.map((b) => (saved[b.wine_id] != null ? { ...b, wine: { ...b.wine, est_value: saved[b.wine_id] } } : b)))
-      })
-      .catch(() => {})
+    upgradeValues(wines, {
+      onUpdate: (w) => setBottles((bs) => bs.map((b) => (b.wine_id === w.id ? { ...b, wine: { ...b.wine, ...w } } : b))),
+    })
     // runs once per visit: valuing stays true
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bottles])
@@ -78,7 +75,7 @@ export default function Cellar() {
           <p className="text-muted">bottles in the cellar</p>
           {valued.length > 0 && (
             <p className="text-sm text-muted">
-              about {formatMoney(totalValue)} estimated
+              about {formatMoney(totalValue)} estimated{valuing && inCellarBottles.some((b) => needsLookup(b.wine)) ? ', checking prices online…' : ''}
               {valued.length < inCellarBottles.length ? ` (${inCellarBottles.length - valued.length} not valued yet)` : ''}
             </p>
           )}
@@ -141,7 +138,7 @@ export default function Cellar() {
                   </span>
                   {wine?.est_value != null && (
                     <span className="block text-sm text-muted">
-                      est. {formatMoney(wine.est_value)} a bottle
+                      {wine.est_value_source === 'claude' ? 'rough guess' : 'est.'} {formatMoney(wine.est_value)} a bottle
                       {bs.length > 1 ? `, ${formatMoney(wine.est_value * bs.length)} total` : ''}
                     </span>
                   )}

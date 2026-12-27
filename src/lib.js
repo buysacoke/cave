@@ -163,11 +163,13 @@ export async function createWine(fields, photoPath) {
       vintage: fields.vintage ? parseInt(fields.vintage, 10) : null,
       est_value: toMoney(fields.est_value),
       est_value_at: toMoney(fields.est_value) ? new Date().toISOString() : null,
+      est_value_source: toMoney(fields.est_value) ? 'claude' : null,
       label_photo_path: photoPath || null,
     })
     .select()
     .single()
   if (error) throw new Error(friendlyError(error.message))
+  lookUpValue(data).catch(() => {}) // refine the quick guess with a web lookup, in the background
   return data
 }
 
@@ -262,27 +264,52 @@ export async function removeBottle(code) {
   if (error) throw new Error(friendlyError(error.message))
 }
 
-// Ask Claude for estimated values of wines that don't have one yet, and save them.
-export async function estimateMissingValues(wines) {
-  const missing = wines.filter((w) => w && w.est_value == null && (w.producer || w.name))
-  const saved = {}
-  for (let i = 0; i < missing.length; i += 40) {
-    const chunk = missing.slice(i, i + 40)
-    const res = await supabase.functions.invoke('identify', {
-      body: {
-        mode: 'value',
-        wines: chunk.map((w) => ({ id: w.id, producer: w.producer, name: w.name, vintage: w.vintage, region: w.region })),
-      },
-    })
-    if (res.error) throw new Error(await functionError(res.error))
-    for (const [id, value] of Object.entries(res.data?.values || {})) {
-      if (value == null) continue
-      const { error } = await supabase
-        .from('wines')
-        .update({ est_value: value, est_value_at: new Date().toISOString() })
-        .eq('id', id)
-      if (!error) saved[id] = value
+// Look up one wine's price on the web (Claude with web search) and save it.
+export async function lookUpValue(wine) {
+  const res = await supabase.functions.invoke('identify', {
+    body: {
+      mode: 'value',
+      wine: { producer: wine.producer, name: wine.name, vintage: wine.vintage, region: wine.region, varietal: wine.varietal },
+    },
+  })
+  if (res.error) throw new Error(await functionError(res.error))
+  const v = res.data || {}
+  const update = {
+    est_value_source: 'web',
+    est_value_at: new Date().toISOString(),
+    est_value_note: v.note || (v.value == null ? 'No prices found online.' : null),
+    est_value_sources: v.sources?.length ? v.sources : null,
+  }
+  if (v.value != null) update.est_value = v.value
+  const { error } = await supabase.from('wines').update(update).eq('id', wine.id)
+  if (error) throw new Error(friendlyError(error.message))
+  return { ...wine, ...update }
+}
+
+// Wines whose value hasn't been looked up online (and wasn't typed in) get looked up, a few per visit.
+export const needsLookup = (w) => w && (w.producer || w.name) && !['web', 'manual'].includes(w.est_value_source)
+
+export async function upgradeValues(wines, { max = 8, onUpdate = () => {} } = {}) {
+  for (const w of wines.filter(needsLookup).slice(0, max)) {
+    try {
+      onUpdate(await lookUpValue(w))
+    } catch {
+      /* try again next visit */
     }
   }
-  return saved
+}
+
+export async function setValueByHand(wineId, value) {
+  const n = toMoney(value)
+  const { error } = await supabase
+    .from('wines')
+    .update({
+      est_value: n,
+      est_value_source: 'manual',
+      est_value_note: n == null ? null : 'Set by hand.',
+      est_value_sources: null,
+      est_value_at: new Date().toISOString(),
+    })
+    .eq('id', wineId)
+  if (error) throw new Error(friendlyError(error.message))
 }

@@ -67,7 +67,7 @@ export function WineCard({ wine, location }) {
         {wine?.vintage && <span className="text-sm font-semibold tracking-wide text-muted">{wine.vintage}</span>}
         <h1 className="font-serif text-3xl leading-tight">{wineTitle(wine)}</h1>
         {details && <p className="text-muted">{details}</p>}
-        {wine?.est_value != null && <p className="text-sm text-muted">Estimated value {formatMoney(wine.est_value)}</p>}
+        <ValueLine wine={wine} />
         {location && <p className="text-sm text-muted">Location: {location}</p>}
         {wine?.notes && <p className="mt-2 text-[15px] leading-relaxed">{wine.notes}</p>}
       </div>
@@ -153,6 +153,41 @@ export function Tabs({ value, onChange, options }) {
           {label}
         </button>
       ))}
+    </div>
+  )
+}
+
+const host = (url) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
+
+export function ValueLine({ wine }) {
+  if (!wine) return null
+  const src = wine.est_value_source
+  if (wine.est_value == null && src !== 'web') return null
+  return (
+    <div className="text-sm text-muted">
+      {wine.est_value != null && <p>Estimated value {formatMoney(wine.est_value)} a bottle</p>}
+      {src === 'claude' && <p className="text-xs">Rough guess for now. It gets checked online shortly.</p>}
+      {src === 'manual' && <p className="text-xs">Set by hand.</p>}
+      {src === 'web' && wine.est_value_note && <p className="text-xs">{wine.est_value_note}</p>}
+      {src === 'web' && wine.est_value_sources?.length > 0 && (
+        <p className="text-xs">
+          Sources:{' '}
+          {wine.est_value_sources.map((s, i) => (
+            <span key={s.url}>
+              {i > 0 && ', '}
+              <a href={s.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                {host(s.url)}
+              </a>
+            </span>
+          ))}
+        </p>
+      )}
     </div>
   )
 }

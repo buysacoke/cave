@@ -15,6 +15,7 @@ import {
   photoUrl,
   findExistingWine,
   removeBottle,
+  setValueByHand,
 } from './lib.js'
 import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, EMPTY_WINE } from './ui.jsx'
 
@@ -88,7 +89,45 @@ function InCellar({ bottle, onChanged }) {
           </button>
         </div>
       )}
+      <ValueEditor wine={bottle.wine} onSaved={onChanged} />
       <RemoveLink bottle={bottle} onRemoved={onChanged} />
+      {error && <ErrorNote message={error} />}
+    </div>
+  )
+}
+
+function ValueEditor({ wine, onSaved }) {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState(wine?.est_value != null ? String(wine.est_value) : '')
+  const [error, setError] = useState(null)
+  if (!wine) return null
+  if (!editing) {
+    return (
+      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setEditing(true)}>
+        Change the estimated value
+      </button>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+      <Field label="Value per bottle ($)" value={value} onChange={setValue} inputMode="decimal" placeholder="45" />
+      <p className="text-xs text-muted">This replaces the online estimate for every bottle of this wine. Leave it empty to clear it.</p>
+      <Button
+        onClick={async () => {
+          try {
+            await setValueByHand(wine.id, value)
+            setEditing(false)
+            onSaved()
+          } catch (err) {
+            setError(err.message)
+          }
+        }}
+      >
+        Save value
+      </Button>
+      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setEditing(false)}>
+        Cancel
+      </button>
       {error && <ErrorNote message={error} />}
     </div>
   )
