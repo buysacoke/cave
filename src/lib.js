@@ -167,7 +167,6 @@ export async function createWine(fields, photoPath) {
     .select()
     .single()
   if (error) throw new Error(friendlyError(error.message))
-  lookUpValue(data).catch(() => {}) // refine the quick guess with a web lookup, in the background
   return data
 }
 

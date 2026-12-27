@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase, wineTitle, formatDate, normalizeCode, stickerUrl, formatMoney, upgradeValues, needsLookup } from './lib.js'
 import { Header, Field, ErrorNote } from './ui.jsx'
 
+const AUTO_LOOKUP = false
+
 const KIND_LABEL = { added: 'Added', opened: 'Opened', undo_open: 'Put back', edited: 'Sticker linked', removed: 'Removed' }
 
 export default function Cellar() {
@@ -19,6 +21,7 @@ export default function Cellar() {
     if (!bottles || valuing) return
     const wines = [...new Map(bottles.filter((b) => b.status === 'in_cellar').map((b) => [b.wine_id, b.wine])).values()]
     if (!wines.some(needsLookup)) return
+    if (!AUTO_LOOKUP) return // paused: lookups from browsers duplicated each other and cost too much
     setValuing(true)
     upgradeValues(wines, {
       onUpdate: (w) => setBottles((bs) => bs.map((b) => (b.wine_id === w.id ? { ...b, wine: { ...b.wine, ...w } } : b))),
@@ -75,7 +78,7 @@ export default function Cellar() {
           <p className="text-muted">bottles in the cellar</p>
           {valued.length > 0 && (
             <p className="text-sm text-muted">
-              about {formatMoney(totalValue)} estimated{valuing && inCellarBottles.some((b) => needsLookup(b.wine)) ? ', checking prices online…' : ''}
+              about {formatMoney(totalValue)} estimated
               {valued.length < inCellarBottles.length ? ` (${inCellarBottles.length - valued.length} not valued yet)` : ''}
             </p>
           )}
