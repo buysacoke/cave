@@ -96,7 +96,7 @@ Photo path for bottles with no sticker, or people who don't scan stickers.
 - Take a label photo. `identify` runs in `match` mode: it gets the cellar's wine list and says which wine this is (same producer, wine and vintage), or none.
 - Match: show the wine, how many bottles are in the cellar, and "I'm opening this bottle" (prefers a bottle with no sticker, with a picker when there are several), or "I'm adding another bottle of this".
 - No match: show close wines to pick from, or a prefilled form to add it as a new wine.
-- Every label photo is cropped to the label box `identify` returns, with margin, before it is saved.
+- Every label photo has its sides trimmed around the label box `identify` returns (with generous margin) before it is saved. The full height is always kept so the top and bottom of the bottle are never cut off.
 - Location is a dropdown (`LocationPicker`): No location, Wine fridge, Wine cave, any location already used on a bottle, or "Add a new location". The last pick is remembered on the phone, and a poster's location overrides it.
 
 ### Sticker view (`?b=042`)

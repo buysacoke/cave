@@ -93,25 +93,23 @@ export const hasSticker = (code) => Number(code) < 1000
 
 export const LOCATIONS = { fridge: 'Wine fridge', cave: 'Wine cave' }
 
-// Crop a photo to the label box Claude found, with some margin. Falls back to the full photo.
+// Trim the sides of a photo around the bottle, using the label box Claude found.
+// The full height is always kept, so the top and bottom of the bottle are never cut off.
+// Falls back to the full photo.
 async function cropToBox(blob, box) {
   if (!box) return blob
   const bitmap = await createImageBitmap(blob)
   const W = bitmap.width
   const H = bitmap.height
-  const padX = box.w * 0.15
-  const padY = box.h * 0.15
-  const x0 = Math.max(0, (box.x - padX) * W)
-  const y0 = Math.max(0, (box.y - padY) * H)
-  const x1 = Math.min(W, (box.x + box.w + padX) * W)
-  const y1 = Math.min(H, (box.y + box.h + padY) * H)
-  const w = Math.round(x1 - x0)
-  const h = Math.round(y1 - y0)
-  if (w < W * 0.15 || h < H * 0.15) return blob // box too small to trust
+  const pad = box.w * 0.45 // the bottle is a bit wider than its label, plus breathing room
+  const x0 = Math.max(0, Math.round((box.x - pad) * W))
+  const x1 = Math.min(W, Math.round((box.x + box.w + pad) * W))
+  const w = x1 - x0
+  if (w < W * 0.25 || w > W * 0.95) return blob // too narrow to trust, or barely worth trimming
   const canvas = document.createElement('canvas')
   canvas.width = w
-  canvas.height = h
-  canvas.getContext('2d').drawImage(bitmap, x0, y0, w, h, 0, 0, w, h)
+  canvas.height = H
+  canvas.getContext('2d').drawImage(bitmap, x0, 0, w, H, 0, 0, w, H)
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b || blob), 'image/jpeg', 0.88))
 }
 
