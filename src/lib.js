@@ -124,6 +124,7 @@ export function fieldsFrom(w = {}) {
     region: w.region || '',
     country: w.country || '',
     notes: w.notes || '',
+    est_value: w.est_value ? String(w.est_value) : '',
   }
 }
 
@@ -160,6 +161,8 @@ export async function createWine(fields, photoPath) {
     .insert({
       ...fields,
       vintage: fields.vintage ? parseInt(fields.vintage, 10) : null,
+      est_value: toMoney(fields.est_value),
+      est_value_at: toMoney(fields.est_value) ? new Date().toISOString() : null,
       label_photo_path: photoPath || null,
     })
     .select()
@@ -221,4 +224,65 @@ export async function linkSticker(oldCode, newCode) {
   if (error) throw new Error(friendlyError(error.message))
   await supabase.from('events').update({ code: newCode }).eq('code', oldCode)
   await logEvent(newCode, 'edited', rememberedWho())
+}
+
+const toMoney = (v) => {
+  const n = parseFloat(String(v ?? '').replace(/[^0-9.]/g, ''))
+  return n > 0 ? Math.round(n * 100) / 100 : null
+}
+
+export function formatMoney(n) {
+  if (n == null || n === '') return ''
+  return Number(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+}
+
+// Is this wine already in the database? Same producer, wine and vintage, ignoring case.
+// Catches duplicates even when Claude's match misses.
+export async function findExistingWine(fields) {
+  const producer = fields.producer?.trim()
+  const name = fields.name?.trim()
+  if (!producer || !name) return null
+  const esc = (v) => v.replace(/[\\%_]/g, (c) => `\\${c}`)
+  let q = supabase.from('wines').select('*').ilike('producer', esc(producer)).ilike('name', esc(name))
+  q = fields.vintage ? q.eq('vintage', parseInt(fields.vintage, 10)) : q.is('vintage', null)
+  const { data } = await q.limit(1)
+  const wine = data?.[0]
+  if (!wine) return null
+  const { count } = await supabase
+    .from('bottles')
+    .select('code', { count: 'exact', head: true })
+    .eq('wine_id', wine.id)
+    .eq('status', 'in_cellar')
+  return { ...wine, inCellar: count || 0 }
+}
+
+// Remove a bottle added by mistake (only within 24 hours of adding it; the database enforces that).
+export async function removeBottle(code) {
+  const { error } = await supabase.rpc('cave_remove_bottle', { p_code: code, p_who: rememberedWho() || null })
+  if (error) throw new Error(friendlyError(error.message))
+}
+
+// Ask Claude for estimated values of wines that don't have one yet, and save them.
+export async function estimateMissingValues(wines) {
+  const missing = wines.filter((w) => w && w.est_value == null && (w.producer || w.name))
+  const saved = {}
+  for (let i = 0; i < missing.length; i += 40) {
+    const chunk = missing.slice(i, i + 40)
+    const res = await supabase.functions.invoke('identify', {
+      body: {
+        mode: 'value',
+        wines: chunk.map((w) => ({ id: w.id, producer: w.producer, name: w.name, vintage: w.vintage, region: w.region })),
+      },
+    })
+    if (res.error) throw new Error(await functionError(res.error))
+    for (const [id, value] of Object.entries(res.data?.values || {})) {
+      if (value == null) continue
+      const { error } = await supabase
+        .from('wines')
+        .update({ est_value: value, est_value_at: new Date().toISOString() })
+        .eq('id', id)
+      if (!error) saved[id] = value
+    }
+  }
+  return saved
 }

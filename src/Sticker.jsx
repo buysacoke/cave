@@ -13,8 +13,10 @@ import {
   linkSticker,
   hasSticker,
   photoUrl,
+  findExistingWine,
+  removeBottle,
 } from './lib.js'
-import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, EMPTY_WINE } from './ui.jsx'
+import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, EMPTY_WINE } from './ui.jsx'
 
 export default function Sticker({ code }) {
   const [bottle, setBottle] = useState(undefined) // undefined = loading, null = unused sticker
@@ -86,6 +88,44 @@ function InCellar({ bottle, onChanged }) {
           </button>
         </div>
       )}
+      <RemoveLink bottle={bottle} onRemoved={onChanged} />
+      {error && <ErrorNote message={error} />}
+    </div>
+  )
+}
+
+function RemoveLink({ bottle, onRemoved }) {
+  const [asking, setAsking] = useState(false)
+  const [error, setError] = useState(null)
+  const recent = Date.now() - new Date(bottle.added_at).getTime() < 24 * 3600 * 1000
+  if (!recent) return null
+  if (!asking) {
+    return (
+      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setAsking(true)}>
+        Added by mistake? Remove this bottle
+      </button>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+      <p>Remove No. {bottle.code} from the cellar completely? Use this only for a bottle that was added by mistake.</p>
+      <Button
+        variant="ghost"
+        onClick={async () => {
+          try {
+            await removeBottle(bottle.code)
+            if (hasSticker(bottle.code)) onRemoved()
+            else window.location.href = import.meta.env.BASE_URL
+          } catch (err) {
+            setError(err.message)
+          }
+        }}
+      >
+        Yes, remove it
+      </Button>
+      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setAsking(false)}>
+        Cancel
+      </button>
       {error && <ErrorNote message={error} />}
     </div>
   )
@@ -135,6 +175,7 @@ function AddBottle({ code, onSaved }) {
   const [unstickered, setUnstickered] = useState([])
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState(null)
+  const [dupe, setDupe] = useState(null)
 
   useEffect(() => {
     if (mode === 'existing' && !wines.length) {
@@ -163,15 +204,24 @@ function AddBottle({ code, onSaved }) {
     setStatus(null)
   }
 
-  async function save() {
+  async function save(anyway = false) {
     setError(null)
     setStatus('Saving…')
     try {
       if (mode === 'link') {
         await linkSticker(picked.code, code)
+      } else if (mode === 'existing') {
+        await addBottle({ code, wineId: picked.id, location })
       } else {
-        const wineId = mode === 'existing' ? picked.id : (await createWine(form, shot?.photoPath)).id
-        await addBottle({ code, wineId, location })
+        if (!anyway) {
+          const existing = await findExistingWine(form)
+          if (existing) {
+            setDupe(existing)
+            setStatus(null)
+            return
+          }
+        }
+        await addBottle({ code, wineId: (await createWine(form, shot?.photoPath)).id, location })
       }
       onSaved()
     } catch (err) {
@@ -193,6 +243,32 @@ function AddBottle({ code, onSaved }) {
     existing: 'Another bottle of a wine that is already in the cellar.',
     link: 'This bottle is already in the cellar, it just had no sticker. Pick it below.',
   }[mode]
+
+  if (dupe) {
+    return (
+      <div className="flex flex-col gap-5">
+        <DuplicateNotice
+          wine={dupe}
+          busy={!!status}
+          onAddBottle={async () => {
+            setStatus('Saving…')
+            try {
+              await addBottle({ code, wineId: dupe.id, location })
+              onSaved()
+            } catch (err) {
+              setStatus(null)
+              setError(err.message)
+            }
+          }}
+          onAddAnyway={() => {
+            setDupe(null)
+            save(true)
+          }}
+        />
+        {error && <ErrorNote message={error} />}
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -283,7 +359,7 @@ function AddBottle({ code, onSaved }) {
         <Field label="Where is it? (optional)" value={location} onChange={setLocation} placeholder="Wine fridge, top shelf" />
       )}
       {error && <ErrorNote message={error} />}
-      <Button onClick={save} disabled={!canSave || !!status}>
+      <Button onClick={() => save()} disabled={!canSave || !!status}>
         {status === 'Saving…' ? 'Saving…' : mode === 'link' ? `Put sticker ${code} on this bottle` : 'Add to the cellar'}
       </Button>
     </div>

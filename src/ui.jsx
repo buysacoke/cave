@@ -1,4 +1,4 @@
-import { photoUrl, wineTitle } from './lib.js'
+import { photoUrl, wineTitle, formatMoney, hasSticker } from './lib.js'
 
 export function Header({ code }) {
   return (
@@ -6,7 +6,11 @@ export function Header({ code }) {
       <a href={import.meta.env.BASE_URL} className="font-serif text-3xl text-wine">
         Cave
       </a>
-      {code && <span className="text-xs font-semibold tracking-[0.16em] text-muted">STICKER No. {code}</span>}
+      {code && (
+        <span className="text-xs font-semibold tracking-[0.16em] text-muted">
+          {hasSticker(code) ? 'STICKER' : 'BOTTLE'} No. {code}
+        </span>
+      )}
     </header>
   )
 }
@@ -63,6 +67,7 @@ export function WineCard({ wine, location }) {
         {wine?.vintage && <span className="text-sm font-semibold tracking-wide text-muted">{wine.vintage}</span>}
         <h1 className="font-serif text-3xl leading-tight">{wineTitle(wine)}</h1>
         {details && <p className="text-muted">{details}</p>}
+        {wine?.est_value != null && <p className="text-sm text-muted">Estimated value {formatMoney(wine.est_value)}</p>}
         {location && <p className="text-sm text-muted">Location: {location}</p>}
         {wine?.notes && <p className="mt-2 text-[15px] leading-relaxed">{wine.notes}</p>}
       </div>
@@ -70,7 +75,26 @@ export function WineCard({ wine, location }) {
   )
 }
 
-export const EMPTY_WINE = { producer: '', name: '', vintage: '', varietal: '', region: '', country: '', notes: '' }
+export const EMPTY_WINE = { producer: '', name: '', vintage: '', varietal: '', region: '', country: '', notes: '', est_value: '' }
+
+// Shown when a "new" wine is already in the database.
+export function DuplicateNotice({ wine, busy, onAddBottle, onAddAnyway }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border-2 border-wine/40 bg-card p-5">
+      <p className="font-serif text-2xl leading-tight">You already have this wine</p>
+      <p className="text-muted">
+        {wineTitle(wine)} {wine.vintage || 'NV'} is already in Cave
+        {wine.inCellar === 0 ? ', with no bottles in the cellar right now.' : `, with ${wine.inCellar} in the cellar.`}
+      </p>
+      <Button onClick={onAddBottle} disabled={busy}>
+        Add it as another bottle of this wine
+      </Button>
+      <Button variant="ghost" onClick={onAddAnyway} disabled={busy}>
+        It's a different wine, add it separately
+      </Button>
+    </div>
+  )
+}
 
 export function WineFields({ form, setForm }) {
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }))
@@ -82,6 +106,7 @@ export function WineFields({ form, setForm }) {
       <Field label="Varietal" value={form.varietal} onChange={set('varietal')} />
       <Field label="Region" value={form.region} onChange={set('region')} />
       <Field label="Country" value={form.country} onChange={set('country')} />
+      <Field label="Est. value ($)" value={form.est_value} onChange={set('est_value')} inputMode="decimal" />
       <Field label="Notes" value={form.notes} onChange={set('notes')} multiline wide />
     </div>
   )

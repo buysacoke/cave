@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { supabase, wineTitle, formatDate, normalizeCode, stickerUrl } from './lib.js'
+import { supabase, wineTitle, formatDate, normalizeCode, stickerUrl, formatMoney, estimateMissingValues } from './lib.js'
 import { Header, Field, ErrorNote } from './ui.jsx'
 
-const KIND_LABEL = { added: 'Added', opened: 'Opened', undo_open: 'Put back', edited: 'Edited' }
+const KIND_LABEL = { added: 'Added', opened: 'Opened', undo_open: 'Put back', edited: 'Sticker linked', removed: 'Removed' }
 
 export default function Cellar() {
   const [tab, setTab] = useState('cellar')
@@ -12,6 +12,23 @@ export default function Cellar() {
   const [jump, setJump] = useState('')
   const [open, setOpen] = useState(null)
   const [error, setError] = useState(null)
+  const [valuing, setValuing] = useState(false)
+
+  // Wines without an estimated value get one from Claude, once per visit.
+  useEffect(() => {
+    if (!bottles || valuing) return
+    const wines = [...new Map(bottles.filter((b) => b.status === 'in_cellar').map((b) => [b.wine_id, b.wine])).values()]
+    if (!wines.some((w) => w && w.est_value == null)) return
+    setValuing(true)
+    estimateMissingValues(wines)
+      .then((saved) => {
+        if (!Object.keys(saved).length) return
+        setBottles((bs) => bs.map((b) => (saved[b.wine_id] != null ? { ...b, wine: { ...b.wine, est_value: saved[b.wine_id] } } : b)))
+      })
+      .catch(() => {})
+    // runs once per visit: valuing stays true
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bottles])
 
   useEffect(() => {
     Promise.all([
@@ -42,6 +59,9 @@ export default function Cellar() {
 
   const wineByCode = useMemo(() => new Map((bottles || []).map((b) => [b.code, b.wine])), [bottles])
   const total = (bottles || []).filter((b) => b.status === 'in_cellar').length
+  const inCellarBottles = (bottles || []).filter((b) => b.status === 'in_cellar')
+  const valued = inCellarBottles.filter((b) => b.wine?.est_value != null)
+  const totalValue = valued.reduce((sum, b) => sum + Number(b.wine.est_value), 0)
 
   function goToSticker(e) {
     e.preventDefault()
@@ -56,6 +76,12 @@ export default function Cellar() {
         <div>
           <p className="font-serif text-5xl leading-none">{bottles ? total : '·'}</p>
           <p className="text-muted">bottles in the cellar</p>
+          {valued.length > 0 && (
+            <p className="text-sm text-muted">
+              about {formatMoney(totalValue)} estimated
+              {valued.length < inCellarBottles.length ? ` (${inCellarBottles.length - valued.length} not valued yet)` : ''}
+            </p>
+          )}
         </div>
         <form onSubmit={goToSticker} className="flex items-center gap-2">
           <input
@@ -113,6 +139,12 @@ export default function Cellar() {
                   <span className="text-sm text-muted">
                     {[wine?.vintage, wine?.varietal, wine?.region].filter(Boolean).join(', ')}
                   </span>
+                  {wine?.est_value != null && (
+                    <span className="block text-sm text-muted">
+                      est. {formatMoney(wine.est_value)} a bottle
+                      {bs.length > 1 ? `, ${formatMoney(wine.est_value * bs.length)} total` : ''}
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0 rounded-full bg-sand px-3 py-1 text-sm font-semibold">{bs.length}</span>
               </button>

@@ -43,6 +43,8 @@ create table wines (
   country text,
   notes text,            -- Claude's short tasting and pairing notes
   label_photo_path text, -- Supabase Storage path, public bucket "labels"
+  est_value numeric(10,2),  -- Claude's estimate of US retail price per bottle (values-and-remove.sql)
+  est_value_at timestamptz,
   created_at timestamptz default now()
 );
 
@@ -59,13 +61,17 @@ create table bottles (
 create table events (
   id bigint generated always as identity primary key,
   code text not null,
-  kind text not null,  -- added | opened | undo_open | edited
+  kind text not null,  -- added | opened | undo_open | edited | removed
   who text,
   at timestamptz default now()
 );
 ```
 
 Every change to a bottle writes an `events` row. That table is the audit trail.
+
+- Before creating a wine, the app checks for an existing wine with the same producer, wine and vintage (ignoring case) and offers to add the bottle to it instead.
+- `cave_remove_bottle(code)` deletes a bottle added by mistake, only within 24 hours of adding it, logs a `removed` event, and deletes the wine if nothing else uses it.
+- Estimated values come from the label read for new wines. The cellar view asks `identify` (mode `value`) for any wine still missing one and saves it, and shows per-bottle values and a cellar total.
 
 ## Daily limits
 

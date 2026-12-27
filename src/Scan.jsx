@@ -11,8 +11,10 @@ import {
   rememberedWho,
   friendlyError,
   stickerUrl,
+  findExistingWine,
+  removeBottle,
 } from './lib.js'
-import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, EMPTY_WINE } from './ui.jsx'
+import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, DuplicateNotice, EMPTY_WINE } from './ui.jsx'
 
 // Photo path: photograph a label, and the app finds it in the cellar (to open it) or adds it.
 export default function Scan({ location: placeLocation }) {
@@ -249,17 +251,46 @@ function MatchView({ wine, bottles, shot, location, onOpened, onAdded, onNotIt }
 function NewView({ shot, form, setForm, similar, location, setLocation, onPickSimilar, onAdded }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [dupe, setDupe] = useState(null)
 
-  async function save() {
+  async function save(anyway = false) {
     setBusy(true)
     setError(null)
     try {
+      if (!anyway) {
+        const existing = await findExistingWine(form)
+        if (existing) {
+          setDupe(existing)
+          setBusy(false)
+          return
+        }
+      }
       const w = await createWine(form, shot?.photoPath)
       onAdded(await addBottle({ wineId: w.id, location }), w)
     } catch (err) {
       setError(err.message)
       setBusy(false)
     }
+  }
+
+  async function addToExisting() {
+    setBusy(true)
+    try {
+      onAdded(await addBottle({ wineId: dupe.id, location }), dupe)
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
+  }
+
+  if (dupe) {
+    return (
+      <div className="flex flex-col gap-5">
+        {shot?.preview && <img src={shot.preview} alt="Label" className="max-h-48 self-center rounded-xl" />}
+        <DuplicateNotice wine={dupe} busy={busy} onAddBottle={addToExisting} onAddAnyway={() => save(true)} />
+        {error && <ErrorNote message={error} />}
+      </div>
+    )
   }
 
   return (
@@ -283,7 +314,7 @@ function NewView({ shot, form, setForm, similar, location, setLocation, onPickSi
       <WineFields form={form} setForm={setForm} />
       <Field label="Where is it? (optional)" value={location} onChange={setLocation} placeholder="Wine fridge, top shelf" />
       {error && <ErrorNote message={error} />}
-      <Button onClick={save} disabled={busy || !(form.producer || form.name)}>
+      <Button onClick={() => save()} disabled={busy || !(form.producer || form.name)}>
         {busy ? 'Adding…' : 'Add to the cellar'}
       </Button>
     </div>
@@ -323,6 +354,19 @@ function OpenedView({ done, onScanAnother }) {
 }
 
 function AddedView({ done, onScanAnother }) {
+  const [removed, setRemoved] = useState(false)
+  const [error, setError] = useState(null)
+  if (removed) {
+    return (
+      <div className="flex flex-col gap-5">
+        <div className="rounded-2xl border border-line bg-card p-5 text-center">
+          <p className="font-serif text-3xl">Removed.</p>
+          <p className="mt-1 text-muted">No. {done.code} is no longer in the cellar.</p>
+        </div>
+        <Button onClick={onScanAnother}>Scan another bottle</Button>
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-5">
       <div className="rounded-2xl border border-line bg-card p-5 text-center">
@@ -341,6 +385,20 @@ function AddedView({ done, onScanAnother }) {
         )}
       </div>
       <Button onClick={onScanAnother}>Scan another bottle</Button>
+      <button
+        className="text-sm text-muted underline underline-offset-4"
+        onClick={async () => {
+          try {
+            await removeBottle(done.code)
+            setRemoved(true)
+          } catch (err) {
+            setError(err.message)
+          }
+        }}
+      >
+        Added by mistake? Remove it
+      </button>
+      {error && <ErrorNote message={error} />}
     </div>
   )
 }
