@@ -1,4 +1,5 @@
-import { photoUrl, wineTitle, formatMoney, hasSticker } from './lib.js'
+import { useEffect, useState } from 'react'
+import { photoUrl, wineTitle, formatMoney, hasSticker, knownLocations, rememberLocation } from './lib.js'
 
 export function Header({ code }) {
   return (
@@ -187,6 +188,61 @@ export function ValueLine({ wine }) {
             </span>
           ))}
         </p>
+      )}
+    </div>
+  )
+}
+
+const NEW = '__new__'
+
+// Where is the bottle: pick a known place, none, or add a new one. Remembers the pick on this phone.
+export function LocationPicker({ value, onChange }) {
+  const [options, setOptions] = useState([])
+  const [adding, setAdding] = useState(false)
+  useEffect(() => {
+    knownLocations().then(setOptions)
+  }, [])
+  const list = value && !options.some((o) => o.toLowerCase() === value.toLowerCase()) && !adding ? [...options, value] : options
+  const set = (v) => {
+    onChange(v)
+    rememberLocation(v)
+  }
+  const cls = 'w-full rounded-xl border border-line bg-card px-3 py-2.5 text-base outline-none focus:border-wine'
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex flex-col gap-1">
+        <span className="text-xs font-semibold tracking-wide text-muted uppercase">Where is it? (optional)</span>
+        <select
+          className={cls}
+          value={adding ? NEW : value || ''}
+          onChange={(e) => {
+            if (e.target.value === NEW) {
+              setAdding(true)
+              set('')
+            } else {
+              setAdding(false)
+              set(e.target.value)
+            }
+          }}
+        >
+          <option value="">No location</option>
+          {list.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+          <option value={NEW}>Add a new location…</option>
+        </select>
+      </label>
+      {adding && (
+        <input
+          className={cls}
+          autoFocus
+          placeholder="For example: Garage rack, Dining room"
+          value={value}
+          onChange={(e) => set(e.target.value)}
+          aria-label="New location"
+        />
       )}
     </div>
   )

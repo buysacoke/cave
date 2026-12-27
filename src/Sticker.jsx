@@ -16,8 +16,9 @@ import {
   findExistingWine,
   removeBottle,
   setValueByHand,
+  rememberedLocation,
 } from './lib.js'
-import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, EMPTY_WINE } from './ui.jsx'
+import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, LocationPicker, EMPTY_WINE } from './ui.jsx'
 
 export default function Sticker({ code }) {
   const [bottle, setBottle] = useState(undefined) // undefined = loading, null = unused sticker
@@ -207,7 +208,7 @@ function AddBottle({ code, onSaved }) {
   const [mode, setMode] = useState('photo') // photo | existing | link
   const [form, setForm] = useState(EMPTY_WINE)
   const [shot, setShot] = useState(null)
-  const [location, setLocation] = useState('')
+  const [location, setLocation] = useState(rememberedLocation())
   const [status, setStatus] = useState(null)
   const [error, setError] = useState(null)
   const [wines, setWines] = useState([])
@@ -395,7 +396,7 @@ function AddBottle({ code, onSaved }) {
       )}
 
       {mode !== 'link' && (
-        <Field label="Where is it? (optional)" value={location} onChange={setLocation} placeholder="Wine fridge, top shelf" />
+        <LocationPicker value={location} onChange={setLocation} />
       )}
       {error && <ErrorNote message={error} />}
       <Button onClick={() => save()} disabled={!canSave || !!status}>

@@ -13,8 +13,9 @@ import {
   stickerUrl,
   findExistingWine,
   removeBottle,
+  rememberedLocation,
 } from './lib.js'
-import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, DuplicateNotice, EMPTY_WINE } from './ui.jsx'
+import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, DuplicateNotice, LocationPicker, EMPTY_WINE } from './ui.jsx'
 
 // Photo path: photograph a label, and the app finds it in the cellar (to open it) or adds it.
 export default function Scan({ location: placeLocation }) {
@@ -26,7 +27,7 @@ export default function Scan({ location: placeLocation }) {
   const [bottles, setBottles] = useState([]) // its bottles in the cellar
   const [similar, setSimilar] = useState([])
   const [form, setForm] = useState(EMPTY_WINE)
-  const [location, setLocation] = useState(placeLocation || '')
+  const [location, setLocation] = useState(placeLocation || rememberedLocation())
   const [done, setDone] = useState(null) // { code, wine }
 
   function reset() {
@@ -110,6 +111,7 @@ export default function Scan({ location: placeLocation }) {
           bottles={bottles}
           shot={shot}
           location={location}
+          setLocation={setLocation}
           onOpened={(code) => {
             setDone({ code, wine })
             setStep('opened')
@@ -169,7 +171,7 @@ function YourPhoto({ shot }) {
   )
 }
 
-function MatchView({ wine, bottles, shot, location, onOpened, onAdded, onNotIt }) {
+function MatchView({ wine, bottles, shot, location, setLocation, onOpened, onAdded, onNotIt }) {
   // Prefer a bottle without a sticker: one with a sticker would normally be scanned by its sticker.
   const ordered = [...bottles].sort((a, b) => Number(hasSticker(a.code)) - Number(hasSticker(b.code)))
   const [code, setCode] = useState(ordered[0]?.code || null)
@@ -233,13 +235,16 @@ function MatchView({ wine, bottles, shot, location, onOpened, onAdded, onNotIt }
         </div>
       )}
 
-      <Button
-        variant={n ? 'ghost' : 'primary'}
-        disabled={busy}
-        onClick={() => run(async () => onAdded(await addBottle({ wineId: wine.id, location })))}
-      >
-        {n ? "I'm adding another bottle of this" : 'Add a bottle of this wine'}
-      </Button>
+      <div className="flex flex-col gap-3 rounded-2xl border border-line p-4">
+        <LocationPicker value={location} onChange={setLocation} />
+        <Button
+          variant={n ? 'ghost' : 'primary'}
+          disabled={busy}
+          onClick={() => run(async () => onAdded(await addBottle({ wineId: wine.id, location })))}
+        >
+          {n ? "I'm adding another bottle of this" : 'Add a bottle of this wine'}
+        </Button>
+      </div>
       <button className="text-sm text-muted underline underline-offset-4" onClick={onNotIt}>
         That's not the right wine
       </button>
@@ -312,7 +317,7 @@ function NewView({ shot, form, setForm, similar, location, setLocation, onPickSi
         </div>
       )}
       <WineFields form={form} setForm={setForm} />
-      <Field label="Where is it? (optional)" value={location} onChange={setLocation} placeholder="Wine fridge, top shelf" />
+      <LocationPicker value={location} onChange={setLocation} />
       {error && <ErrorNote message={error} />}
       <Button onClick={() => save()} disabled={busy || !(form.producer || form.name)}>
         {busy ? 'Adding…' : 'Add to the cellar'}

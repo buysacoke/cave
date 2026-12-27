@@ -313,3 +313,28 @@ export async function setValueByHand(wineId, value) {
     .eq('id', wineId)
   if (error) throw new Error(friendlyError(error.message))
 }
+
+// Locations: the defaults plus any already used, and the last one picked on this phone.
+const LOCATION_KEY = 'cave-location'
+export const rememberedLocation = () => {
+  try {
+    return localStorage.getItem(LOCATION_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+export const rememberLocation = (loc) => {
+  try {
+    localStorage.setItem(LOCATION_KEY, loc || '')
+  } catch {
+    /* private browsing */
+  }
+}
+export async function knownLocations() {
+  const { data } = await supabase.from('bottles').select('location').not('location', 'is', null)
+  const used = (data || []).map((b) => b.location.trim()).filter(Boolean)
+  const all = [...Object.values(LOCATIONS), ...used]
+  const seen = new Map()
+  for (const l of all) if (!seen.has(l.toLowerCase())) seen.set(l.toLowerCase(), l)
+  return [...seen.values()]
+}
