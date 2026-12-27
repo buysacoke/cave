@@ -107,7 +107,7 @@ Three states, picked by looking up `code` in `bottles`:
    - Take or upload a label photo. Upload it to Storage, call the `identify` function, show the returned fields in an editable form.
    - Or pick an existing wine from a search list, for a second bottle of something already in the cellar.
    - Save creates the `wines` row if needed, the `bottles` row and an `added` event.
-2. **In the cellar**: label photo, producer, name and vintage large. One big button: "I'm opening this bottle". An optional "Who's opening?" field, remembered in localStorage. Confirm sets `status = opened`, `opened_at`, `opened_by` and writes an `opened` event.
+2. **In the cellar**: label photo, producer, name and vintage large. Below it: "Replace the photo" (retake, trimmed the same way, for every bottle of that wine), "Change the estimated value", and "Added by mistake? Remove this bottle" (first 24 hours only). One big button: "I'm opening this bottle". An optional "Who's opening?" field, remembered in localStorage. Confirm sets `status = opened`, `opened_at`, `opened_by` and writes an `opened` event.
 3. **Opened**: "Opened Dec 12 by Alison." An Undo button puts it back in the cellar and writes `undo_open`. Undo is always available.
 
 Opening must be idempotent: update only where `status = 'in_cellar'`, so a double scan does nothing.

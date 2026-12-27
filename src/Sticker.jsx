@@ -17,6 +17,7 @@ import {
   removeBottle,
   setValueByHand,
   rememberedLocation,
+  replacePhoto,
 } from './lib.js'
 import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, LocationPicker, EMPTY_WINE } from './ui.jsx'
 
@@ -90,8 +91,52 @@ function InCellar({ bottle, onChanged }) {
           </button>
         </div>
       )}
-      <ValueEditor wine={bottle.wine} onSaved={onChanged} />
-      <RemoveLink bottle={bottle} onRemoved={onChanged} />
+      <div className="flex flex-col items-center gap-3">
+        <PhotoReplacer wine={bottle.wine} onSaved={onChanged} />
+        <ValueEditor wine={bottle.wine} onSaved={onChanged} />
+        <RemoveLink bottle={bottle} onRemoved={onChanged} />
+      </div>
+      {error && <ErrorNote message={error} />}
+    </div>
+  )
+}
+
+function PhotoReplacer({ wine, onSaved }) {
+  const [open, setOpen] = useState(false)
+  const [status, setStatus] = useState(null)
+  const [error, setError] = useState(null)
+  if (!wine) return null
+  if (!open) {
+    return (
+      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setOpen(true)}>
+        Replace the photo
+      </button>
+    )
+  }
+  return (
+    <div className="flex w-full flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+      <PhotoPicker
+        prompt="Take a new photo"
+        hint="Front label, whole bottle in the frame"
+        disabled={!!status}
+        onFile={async (file) => {
+          setError(null)
+          try {
+            await replacePhoto(wine, file, setStatus)
+            setStatus(null)
+            setOpen(false)
+            onSaved()
+          } catch (err) {
+            setStatus(null)
+            setError(err.message)
+          }
+        }}
+      />
+      {status && <p className="text-center text-muted">{status}</p>}
+      <p className="text-xs text-muted">This replaces the photo for every bottle of this wine.</p>
+      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
       {error && <ErrorNote message={error} />}
     </div>
   )
@@ -110,7 +155,7 @@ function ValueEditor({ wine, onSaved }) {
     )
   }
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+    <div className="flex w-full flex-col gap-3 rounded-2xl border border-line bg-card p-5">
       <Field label="Value per bottle ($)" value={value} onChange={setValue} inputMode="decimal" placeholder="45" />
       <p className="text-xs text-muted">This replaces the online estimate for every bottle of this wine. Leave it empty to clear it.</p>
       <Button
@@ -147,7 +192,7 @@ function RemoveLink({ bottle, onRemoved }) {
     )
   }
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+    <div className="flex w-full flex-col gap-3 rounded-2xl border border-line bg-card p-5">
       <p>Remove No. {bottle.code} from the cellar completely? Use this only for a bottle that was added by mistake.</p>
       <Button
         variant="ghost"

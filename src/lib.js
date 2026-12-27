@@ -336,3 +336,11 @@ export async function knownLocations() {
   for (const l of all) if (!seen.has(l.toLowerCase())) seen.set(l.toLowerCase(), l)
   return [...seen.values()]
 }
+
+// Replace a wine's label photo with a new one (trimmed the same way as when it was added).
+export async function replacePhoto(wine, file, onStatus) {
+  const r = await readLabel(file, { mode: 'add', tag: `wine-${wine.id}`, onStatus })
+  const { error } = await supabase.from('wines').update({ label_photo_path: r.photoPath }).eq('id', wine.id)
+  if (error) throw new Error(friendlyError(error.message))
+  return r.photoPath
+}
