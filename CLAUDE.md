@@ -14,9 +14,10 @@ A wine cellar inventory for one household. Every bottle carries a numbered QR st
 - Vite + React + Tailwind, built as a static site and served by GitHub Pages from the `buysacoke/cave` repo at `https://buysacoke.com/cave/`. Set Vite's `base` to `/cave/`.
 - Deploy with the official GitHub Pages Actions workflow (`actions/upload-pages-artifact` + `actions/deploy-pages`) on every push to `main`.
 - Supabase Postgres and Storage. The browser talks to Supabase directly with the anon key. RLS is off on these tables. No Supabase Auth.
-- Two Supabase Edge Functions, and nothing else server side:
+- Two Supabase Edge Functions:
   - `identify`: takes a label photo, calls Claude, returns structured wine fields.
-  - `audit`: run daily by Supabase Cron, sends the audit email.
+  - `audit`: run weekly by Supabase Cron, sends the recap email.
+- One GitHub Action, "Photo styles" (hourly, free on a public repo): `scripts/process_photos.py` uses rembg (`isnet-general-use`, runs on the runner, no API) to make two versions of each label photo, saved under `labels/styled/` and recorded in `wines.photo_plain_path`, `photo_faded_path` and `styled_from` (`supabase/photo-styles.sql`). A replaced photo gets restyled because `styled_from` no longer matches. The footer's "Photos: Original / Plain / Faded" switch picks which one the app shows on that device.
 - Claude API, model `claude-sonnet-5-5`, used only for label recognition and enrichment.
 - Resend for the audit email.
 
@@ -83,7 +84,7 @@ Every change to a bottle writes an `events` row. That table is the audit trail.
 
 - Before creating a wine, the app checks for an existing wine with the same producer, wine and vintage (ignoring case) and offers to add the bottle to it instead.
 - `cave_remove_bottle(code)` deletes a bottle added by mistake, only within 24 hours of adding it, logs a `removed` event, and deletes the wine if nothing else uses it.
-- Estimated values: the label read gives a quick guess (`claude`). Then `identify` mode `value` has Claude search the web (up to 3 searches, `web_search_20250305`) for that one wine and returns value, range, a note and up to 3 sources, saved as `web`. Automatic lookups from browsers are paused (`AUTO_LOOKUP = false` in Cellar.jsx) because several open tabs duplicated them. Planned: a nightly job that looks up each unchecked wine once, on a cheaper model.
+- Estimated values: the label read gives a quick guess (`claude`). Then `identify` mode `value` has Claude search the web (up to 3 searches, `web_search_20250305`) for that one wine and returns value, range, a note and up to 3 sources, saved as `web`. Lookups use `claude-haiku-5-5` (label reading stays on Sonnet). A lookup runs once in the background when a wine is created, from that device only; otherwise only on request ("Look up the price online" on the bottle page, "Check N prices online" on the cellar page, up to 25 at a time). Never per page visit (`AUTO_LOOKUP = false`), since several open tabs duplicated lookups.
 - A value typed on the bottle page is saved as `manual` and is never replaced by a lookup. Web values always show their sources.
 
 ## Daily limits
@@ -151,14 +152,9 @@ That's the whole UI. No settings page.
 
 ## Edge Function: `audit`
 
-- Supabase Cron calls it every evening at 05:00 UTC (about 9 pm Pacific). The job is set up in the Supabase dashboard (see SETUP.md).
-- Every run checks for anything that looks wrong (a bottle whose wine row is missing, an opened bottle with no `opened` event, any daily limit at 80% or more).
-- It emails both of us on any day with activity, every Sunday, and whenever a check fails:
-  - Bottles in the cellar, total and by wine.
-  - Everything added, opened or put back in the last 24 hours, with who and when, and today's counts against the limits.
-  - Any failed checks, at the top.
-  - Sundays only: five random in-cellar sticker numbers to spot check on the shelf (the only way to catch a bottle taken without a scan), the inventory table, and a CSV of the full inventory.
-- The Sunday email is also the heartbeat. If it doesn't arrive, something is down.
+- Supabase Cron calls it every Sunday evening (`0 2 * * 1` UTC) with the header `x-cave-token` = the `AUDIT_TOKEN` secret.
+- Emails Austin (`AUDIT_EMAILS`) a weekly recap from `cave@buysacoke.com` via Resend: bottles in the cellar (total, value, by location), failed checks at the top (a bottle whose wine row is missing, an opened bottle with no `opened` event), bottles with no location, everything from the last 7 days, five random bottles to spot check on the shelf, the inventory table, and a CSV of the full inventory.
+- The weekly email is also the heartbeat. If it doesn't arrive, something is down.
 
 ## `scripts/sticker-codes.js`
 
@@ -167,5 +163,6 @@ Writes `stickers.csv` with columns `code,url` for codes 001 to N, ready to send 
 ## Configuration
 
 - Build time (GitHub Actions variables): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Both are public by design.
-- Edge Function secrets (`supabase secrets set`): `ANTHROPIC_API_KEY`, `RESEND_API_KEY`, `AUDIT_EMAILS`.
+- Edge Function secrets: `ANTHROPIC_API_KEY`, `RESEND_API_KEY`, `AUDIT_EMAILS`, `AUDIT_TOKEN`, `AUDIT_FROM`.
+- GitHub Actions secret: `SUPABASE_SERVICE_KEY` (for the Photo styles job only).
 - Never put the Anthropic or Resend key in the client or the repo. The repo is public.

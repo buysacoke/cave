@@ -13,11 +13,14 @@ import {
   linkSticker,
   hasSticker,
   photoUrl,
+  winePhoto,
   findExistingWine,
   removeBottle,
   setValueByHand,
   rememberedLocation,
   replacePhoto,
+  lookUpValue,
+  needsLookup,
   fieldsFrom,
   changesIdentity,
   otherBottlesOf,
@@ -135,6 +138,7 @@ function InCellarEditable({ bottle, onChanged }) {
         <DetailsEditor bottle={bottle} onSaved={onChanged} />
         <PhotoReplacer wine={bottle.wine} onSaved={onChanged} />
         <ValueEditor wine={bottle.wine} onSaved={onChanged} />
+        <PriceLookup wine={bottle.wine} onSaved={onChanged} />
         <RemoveLink bottle={bottle} onRemoved={onChanged} />
       </div>
       {error && <ErrorNote message={error} />}
@@ -321,6 +325,34 @@ function PhotoReplacer({ wine, onSaved }) {
       </button>
       {error && <ErrorNote message={error} />}
     </div>
+  )
+}
+
+function PriceLookup({ wine, onSaved }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  if (!wine || !needsLookup(wine)) return null
+  return (
+    <>
+      <button
+        className="text-sm text-muted underline underline-offset-4"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          setError(null)
+          try {
+            await lookUpValue(wine)
+            onSaved()
+          } catch (err) {
+            setError(err.message)
+          }
+          setBusy(false)
+        }}
+      >
+        {busy ? 'Looking up the price online…' : 'Look up the price online'}
+      </button>
+      {error && <ErrorNote message={error} />}
+    </>
   )
 }
 
@@ -608,8 +640,8 @@ function AddBottle({ code, onSaved }) {
                 onClick={() => setPicked(b)}
                 className={`flex items-center gap-3 rounded-xl border p-2 text-left ${picked?.code === b.code ? 'border-wine bg-card' : 'border-line'}`}
               >
-                {photoUrl(b.wine?.label_photo_path) ? (
-                  <img src={photoUrl(b.wine.label_photo_path)} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
+                {winePhoto(b.wine) ? (
+                  <img src={winePhoto(b.wine)} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
                 ) : (
                   <span className="h-12 w-12 shrink-0 rounded-lg bg-sand" />
                 )}

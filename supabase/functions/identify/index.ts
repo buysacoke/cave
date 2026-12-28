@@ -74,7 +74,7 @@ async function webValue(wine: Record<string, unknown>) {
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-5-5',
+        model: 'claude-haiku-5-5', // price lookups: Haiku is plenty for reading prices off search results, and far cheaper
         max_tokens: 2000,
         tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3, user_location: { type: 'approximate', country: 'US' } }],
         messages,

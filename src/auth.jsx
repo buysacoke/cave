@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
+import { PHOTO_STYLES, photoStyle, setPhotoStyle } from './lib.js'
 import { supabase, fetchMe, setCurrentMember, sendCode, checkCode, listMembers, addMember, removeMember, formatDate } from './lib.js'
 import { Button, ErrorNote } from './ui.jsx'
 
@@ -158,6 +159,21 @@ export function AccountFooter() {
         <SignInPrompt reason="to make changes" />
       )}
       {people && member?.role === "owner" && <People me={member} />}
+      <p className="flex items-center gap-1">
+        Photos:
+        {PHOTO_STYLES.map(([v, label]) => (
+          <button
+            key={v}
+            className={`rounded-full px-2 py-0.5 ${photoStyle() === v ? 'bg-sand font-semibold text-ink' : 'underline underline-offset-4'}`}
+            onClick={() => {
+              setPhotoStyle(v)
+              window.location.reload()
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </p>
     </div>
   )
 }

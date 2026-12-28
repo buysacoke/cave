@@ -162,6 +162,7 @@ export async function createWine(fields, photoPath) {
     .select()
     .single()
   if (error) throw new Error(friendlyError(error.message))
+  lookUpValue(data).catch(() => {}) // check the price online once, in the background, from this device only
   return data
 }
 
@@ -499,4 +500,33 @@ export async function addMember({ email, name, role = 'guest' }) {
 export async function removeMember(email) {
   const { error } = await supabase.from('cave_members').delete().eq('email', email)
   if (error) throw new Error(friendlyError(error.message))
+}
+
+// ---- Photo style: original, plain background, or faded background (made by the Photo styles job) ----
+const STYLE_KEY = 'cave-photo-style'
+export const PHOTO_STYLES = [
+  ['original', 'Original'],
+  ['plain', 'Plain'],
+  ['faded', 'Faded'],
+]
+export const photoStyle = () => {
+  try {
+    return localStorage.getItem(STYLE_KEY) || 'original'
+  } catch {
+    return 'original'
+  }
+}
+export const setPhotoStyle = (s) => {
+  try {
+    localStorage.setItem(STYLE_KEY, s)
+  } catch {
+    /* private browsing */
+  }
+}
+// The wine's photo in the chosen style, or the original until the styled versions of this photo exist.
+export function winePhoto(wine) {
+  if (!wine?.label_photo_path) return null
+  const style = photoStyle()
+  const styled = style === 'plain' ? wine.photo_plain_path : style === 'faded' ? wine.photo_faded_path : null
+  return photoUrl(styled && wine.styled_from === wine.label_photo_path ? styled : wine.label_photo_path)
 }

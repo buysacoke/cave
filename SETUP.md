@@ -79,3 +79,20 @@ npm run stickers -- 300
 ```
 
 That writes `stickers.csv` (code, url). Upload it with your chosen design to a variable data sticker printer. Ask for a proof and scan it before approving the full run.
+
+## 9. Sign-in, weekly email and photo styles (Dec 2026)
+
+Do these in order. Step 4 locks the old site out of saving, so tell Claude as soon as it's done and the new site goes live.
+
+1. **Resend (sends the sign-in codes and the weekly email).** Sign up at resend.com. Domains > Add domain > `buysacoke.com`, then add the DNS records it shows wherever buysacoke.com's DNS is managed, and wait for "Verified". API Keys > Create API key (Sending access). Copy it.
+2. **Supabase email sending.** Authentication > Emails > SMTP Settings > enable custom SMTP:
+   host `smtp.resend.com`, port `465`, username `resend`, password = the Resend key, sender email `cave@buysacoke.com`, sender name `Cave`.
+3. **Supabase email templates.** Authentication > Emails > Templates. In both **Magic Link** and **Confirm signup**:
+   subject `Your Cave code: {{ .Token }}`, body `<p>Your Cave sign-in code is <strong>{{ .Token }}</strong>. It works for an hour.</p>`.
+   Also Authentication > URL Configuration > Site URL: `https://buysacoke.com/cave/`. Leave "Allow new users to sign up" on: the list in `sign-in.sql` blocks everyone else.
+4. **SQL Editor:** open `supabase/sign-in.sql`, put your and Alison's emails in the insert at the bottom, run it. Then run `supabase/photo-styles.sql`.
+5. **Edge Functions.** `identify`: paste the new code from `supabase/functions/identify/index.ts` and deploy (Verify JWT stays off).
+   `audit`: Deploy a new function > Via Editor, name `audit`, paste `supabase/functions/audit/index.ts`, deploy, turn Verify JWT off.
+   Edge Functions > Secrets: `RESEND_API_KEY` = the Resend key, `AUDIT_EMAILS` = your email, `AUDIT_FROM` = `Cave <cave@buysacoke.com>`, `AUDIT_TOKEN` = any long random word.
+6. **Weekly schedule.** Integrations > Cron > Create job: name `cave-weekly`, schedule `0 2 * * 1` (Sunday about 6 pm Pacific), type Supabase Edge Function, function `audit`, method POST, add header `x-cave-token` = the same word as `AUDIT_TOKEN`. Run it once to get the first email now.
+7. **Photo styles.** GitHub repo > Settings > Secrets and variables > Actions > New repository secret: `SUPABASE_SERVICE_KEY` = Supabase > Project Settings > API Keys > the secret key. Then Actions > Photo styles > Run workflow. After that it runs every hour by itself.

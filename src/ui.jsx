@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { photoUrl, wineTitle, formatMoney, hasSticker, knownLocations, rememberLocation, LOCATIONS } from './lib.js'
+import { photoUrl, winePhoto, wineTitle, formatMoney, hasSticker, knownLocations, rememberLocation, LOCATIONS } from './lib.js'
 
 
 export function Header({ code }) {
@@ -60,7 +60,7 @@ export function ErrorNote({ message, onRetry }) {
 }
 
 export function WineCard({ wine, location }) {
-  const src = photoUrl(wine?.label_photo_path)
+  const src = winePhoto(wine)
   const details = [wine?.varietal, wine?.region, wine?.country].filter(Boolean).join(', ')
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-card">
