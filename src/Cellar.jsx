@@ -129,7 +129,7 @@ function CellarTable({ groups, open, setOpen, selectable, selected, onSelect, on
                 <td className="py-1 pl-3">
                   <Thumb wine={wine} size="h-[3.75rem] w-12" />
                 </td>
-                <td className="px-3 font-semibold whitespace-nowrap text-wine tabular-nums">{codeLabel(bottles)}</td>
+                <td className="px-3 whitespace-nowrap text-wine tabular-nums">{codeLabel(bottles)}</td>
                 <td className="px-3 py-2">
                   <span className="font-serif text-lg leading-tight">{wineTitle(wine)}</span>
                 </td>
@@ -172,9 +172,9 @@ function CellarTable({ groups, open, setOpen, selectable, selected, onSelect, on
                         </td>
                       )}
                       <td />
-                      <td className="px-3 py-1.5 font-semibold text-wine tabular-nums">{b.code}</td>
+                      <td className="px-3 py-1.5 text-wine tabular-nums">{b.code}</td>
                       <td className="px-3 py-1.5 text-muted" colSpan={4}>
-                        {!hasSticker(b.code) && 'no sticker'}
+                        {!hasSticker(b.code) && <em>no bottle sticker</em>}
                       </td>
                       <td className="px-3 whitespace-nowrap text-muted">{b.location || <em>No location</em>}</td>
                       <td colSpan={2} />
@@ -194,7 +194,7 @@ function Check({ on, some }) {
   return (
     <span
       aria-hidden
-      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-sm font-bold ${
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[1.5px] text-sm font-bold ${
         on ? 'border-wine bg-wine text-card' : some ? 'border-wine text-wine' : 'border-line bg-card'
       }`}
     >
@@ -215,7 +215,7 @@ function WineRow({ group: { wine, bottles }, open, onToggle, selecting, selected
         <span className="line-clamp-2 font-serif text-lg leading-tight">{wineTitle(wine)}</span>
         <span className="block truncate text-sm text-muted">{meta}</span>
         <span className="block text-xs text-muted">
-          <span className="font-semibold text-wine tabular-nums">No. {codeLabel(bottles)}</span>
+          <span className="text-wine tabular-nums">No. {codeLabel(bottles)}</span>
           {wine?.est_value != null && (
             <>
               {', '}
@@ -284,11 +284,11 @@ function WineRow({ group: { wine, bottles }, open, onToggle, selecting, selected
           {bottles.map((b) => (
             <li key={b.code}>
               <a href={stickerUrl(b.code)} className="flex items-center justify-between rounded-lg border border-line bg-card px-3 py-2">
-                <span className="font-semibold text-wine">
+                <span className="whitespace-nowrap text-wine tabular-nums">
                   No. {b.code}
-                  {hasSticker(b.code) ? '' : <span className="font-normal text-muted"> (no sticker)</span>}
+                  {!hasSticker(b.code) && <em className="block text-xs text-muted">no bottle sticker</em>}
                 </span>
-                <span className="text-muted">
+                <span className="ml-2 text-right text-muted">
                   {b.location || `added ${formatDate(b.added_at)}`} ›
                 </span>
               </a>
