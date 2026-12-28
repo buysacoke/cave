@@ -30,7 +30,11 @@ def jpeg(img):
 
 
 def main():
-    wines = todo()
+    try:
+        wines = todo()
+    except Exception as e:  # for example photo-styles.sql not run yet
+        print(f"Could not list photos ({e})", file=sys.stderr)
+        wines = []
     if "--count" in sys.argv:
         print(len(wines))
         return

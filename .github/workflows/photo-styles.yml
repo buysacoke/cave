@@ -19,6 +19,7 @@ jobs:
         id: check
         working-directory: scripts
         run: |
+          if [ -z "$SUPABASE_SERVICE_KEY" ]; then echo "count=0" >> "$GITHUB_OUTPUT"; echo "No SUPABASE_SERVICE_KEY secret yet, skipping"; exit 0; fi
           n=$(python3 process_photos.py --count)
           echo "count=$n" >> "$GITHUB_OUTPUT"
           echo "$n photos waiting"
