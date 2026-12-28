@@ -4,7 +4,7 @@ import {
   wineTitle,
   formatDate,
   friendlyError,
-  rememberedWho,
+  phoneUser,
   readLabel,
   createWine,
   addBottle,
@@ -63,7 +63,7 @@ export default function Sticker({ code }) {
 }
 
 function InCellar({ bottle, onChanged }) {
-  const [who, setWho] = useState(rememberedWho())
+  const [who, setWho] = useState(phoneUser())
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -89,7 +89,10 @@ function InCellar({ bottle, onChanged }) {
         <div className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-5">
           <p className="font-serif text-2xl leading-tight">Open {wineTitle(bottle.wine)}?</p>
           <p className="text-sm text-muted">This takes it out of the cellar inventory. You can undo it.</p>
-          <Field label="Who's opening? (optional)" value={who} onChange={setWho} placeholder="Your name" />
+          <Field label="Who's opening it?" value={who} onChange={setWho} placeholder="Name" />
+          <p className="-mt-2 text-xs text-muted">
+            Only notes who drank it. {phoneUser() ? `It's still recorded as done on ${phoneUser()}'s phone.` : ''}
+          </p>
           <Button onClick={open} disabled={busy}>
             {busy ? 'Saving…' : 'Yes, open it'}
           </Button>

@@ -49,8 +49,8 @@ export async function functionError(error) {
   return error.message
 }
 
-export async function logEvent(code, kind, who = null) {
-  await supabase.from('events').insert({ code, kind, who: who || null })
+export async function logEvent(code, kind) {
+  await supabase.from('events').insert({ code, kind, who: phoneUser() || null })
 }
 
 // Phone photos are huge. Shrink to a JPEG that is fine for Claude and cheap to store.
@@ -70,21 +70,25 @@ export async function shrinkPhoto(file, max = 1600) {
   return { blob, base64 }
 }
 
-const WHO_KEY = 'cave-who'
-export const rememberedWho = () => {
+// Whose phone this is. Set once per phone and put on every event recorded from it.
+// "Who's opening it?" is separate: it only records who drank the bottle and never changes this.
+const PHONE_KEY = 'cave-phone-user'
+export const phoneUser = () => {
   try {
-    return localStorage.getItem(WHO_KEY) || ''
+    localStorage.removeItem('cave-who') // old setting that mixed up the two
+    return localStorage.getItem(PHONE_KEY) || ''
   } catch {
     return ''
   }
 }
-export const rememberWho = (who) => {
+export const setPhoneUser = (name) => {
   try {
-    localStorage.setItem(WHO_KEY, who)
+    localStorage.setItem(PHONE_KEY, (name || '').trim())
   } catch {
     /* private browsing */
   }
 }
+export const rememberedWho = phoneUser
 
 // Bottles added by photo (no sticker yet) get numbers from 1001 up.
 // Printed stickers are 001 to 312, so the two never collide.
@@ -184,7 +188,7 @@ export async function addBottle({ wineId, location, code }) {
       .from('bottles')
       .insert({ code: next, wine_id: wineId, location: location?.trim() || null })
     if (!error) {
-      await logEvent(next, 'added', rememberedWho())
+      await logEvent(next, 'added')
       return next
     }
     if (code || error.code !== '23505') throw new Error(friendlyError(error.message))
@@ -194,8 +198,9 @@ export async function addBottle({ wineId, location, code }) {
 }
 
 // Mark a bottle opened. Only flips a bottle that is still in the cellar, so a double scan does nothing.
-export async function openBottle(code, who) {
-  rememberWho((who || '').trim())
+// `openedBy` is whoever drinks it; the event is recorded under this phone's owner.
+export async function openBottle(code, openedBy) {
+  const who = openedBy
   const { data, error } = await supabase
     .from('bottles')
     .update({ status: 'opened', opened_at: new Date().toISOString(), opened_by: (who || '').trim() || null })
@@ -203,7 +208,7 @@ export async function openBottle(code, who) {
     .eq('status', 'in_cellar')
     .select()
   if (error) throw new Error(friendlyError(error.message))
-  if (data?.length) await logEvent(code, 'opened', who)
+  if (data?.length) await logEvent(code, 'opened')
 }
 
 export async function undoOpen(code) {
@@ -214,7 +219,7 @@ export async function undoOpen(code) {
     .eq('status', 'opened')
     .select()
   if (error) throw new Error(friendlyError(error.message))
-  if (data?.length) await logEvent(code, 'undo_open', rememberedWho())
+  if (data?.length) await logEvent(code, 'undo_open')
 }
 
 // Give a bottle that has no sticker yet the number of the sticker just put on it.
@@ -222,7 +227,7 @@ export async function linkSticker(oldCode, newCode) {
   const { error } = await supabase.from('bottles').update({ code: newCode }).eq('code', oldCode)
   if (error) throw new Error(friendlyError(error.message))
   await supabase.from('events').update({ code: newCode }).eq('code', oldCode)
-  await logEvent(newCode, 'edited', rememberedWho())
+  await logEvent(newCode, 'edited')
 }
 
 const toMoney = (v) => {
@@ -388,7 +393,7 @@ export async function updateWineDetails(wine, fields, code) {
   const update = { ...cleanDetails(fields), ...(changesIdentity(wine, fields) ? valueAfterIdentityChange(wine) : {}) }
   const { error } = await supabase.from('wines').update(update).eq('id', wine.id)
   if (error) throw new Error(friendlyError(error.message))
-  await logEvent(code, 'edited', rememberedWho())
+  await logEvent(code, 'edited')
 }
 
 // Move bottles to another wine: just this one, or every bottle of the old wine.
@@ -397,7 +402,7 @@ export async function moveBottles({ code, fromWineId, toWineId, all }) {
   q = all ? q.eq('wine_id', fromWineId) : q.eq('code', code)
   const { error } = await q
   if (error) throw new Error(friendlyError(error.message))
-  await logEvent(code, 'edited', rememberedWho())
+  await logEvent(code, 'edited')
 }
 
 // Give just this bottle its own wine with the new details, keeping the photo.

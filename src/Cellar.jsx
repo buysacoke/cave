@@ -106,6 +106,13 @@ function WineRow({ group: { wine, bottles }, open, onToggle }) {
   )
 }
 
+// "by Austin", or for an opening someone else drank: "opened by Winston, recorded by Austin".
+function byLine(e, bottle) {
+  const drinker = e.kind === 'opened' && bottle?.status === 'opened' ? bottle.opened_by : null
+  if (drinker && drinker !== e.who) return e.who ? `, opened by ${drinker}, recorded by ${e.who}` : `, opened by ${drinker}`
+  return e.who ? ` by ${e.who}` : ''
+}
+
 const KIND_LABEL = { added: 'Added', opened: 'Opened', undo_open: 'Put back', edited: 'Edited', removed: 'Removed' }
 
 export default function Cellar() {
@@ -195,7 +202,7 @@ export default function Cellar() {
     return [...byWine.values()].sort(by[sort])
   }, [shown, sort])
 
-  const wineByCode = useMemo(() => new Map((bottles || []).map((b) => [b.code, b.wine])), [bottles])
+  const bottleByCode = useMemo(() => new Map((bottles || []).map((b) => [b.code, b])), [bottles])
   const total = inCellarBottles.length
   const valued = inCellarBottles.filter((b) => b.wine?.est_value != null)
   const totalValue = valued.reduce((sum, b) => sum + Number(b.wine.est_value), 0)
@@ -335,8 +342,8 @@ export default function Cellar() {
                 <a href={stickerUrl(e.code)} className="text-wine underline underline-offset-4">
                   No. {e.code}
                 </a>{' '}
-                <span className="text-muted">{wineTitle(wineByCode.get(e.code))}</span>
-                {e.who && <span className="text-muted"> by {e.who}</span>}
+                <span className="text-muted">{wineTitle(bottleByCode.get(e.code)?.wine)}</span>
+                <span className="text-muted">{byLine(e, bottleByCode.get(e.code))}</span>
               </span>
               <span className="shrink-0 text-muted">{formatDate(e.at)}</span>
             </li>

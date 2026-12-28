@@ -8,7 +8,7 @@ import {
   openBottle,
   undoOpen,
   hasSticker,
-  rememberedWho,
+  phoneUser,
   friendlyError,
   stickerUrl,
   findExistingWine,
@@ -200,7 +200,7 @@ function MatchView({ wine, bottles, shot, location, setLocation, onOpened, onAdd
   const ordered = [...bottles].sort((a, b) => Number(hasSticker(a.code)) - Number(hasSticker(b.code)))
   const [code, setCode] = useState(ordered[0]?.code || null)
   const [confirming, setConfirming] = useState(false)
-  const [who, setWho] = useState(rememberedWho())
+  const [who, setWho] = useState(phoneUser())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const n = bottles.length
@@ -249,7 +249,10 @@ function MatchView({ wine, bottles, shot, location, setLocation, onOpened, onAdd
               </select>
             </label>
           )}
-          <Field label="Who's opening? (optional)" value={who} onChange={setWho} placeholder="Your name" />
+          <Field label="Who's opening it?" value={who} onChange={setWho} placeholder="Name" />
+          <p className="-mt-2 text-xs text-muted">
+            Only notes who drank it. {phoneUser() ? `It's still recorded as done on ${phoneUser()}'s phone.` : ''}
+          </p>
           <Button disabled={busy} onClick={() => run(async () => { await openBottle(code, who); onOpened(code) })}>
             {busy ? 'Saving…' : 'Yes, open it'}
           </Button>

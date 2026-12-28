@@ -72,6 +72,8 @@ create table events (
 
 Every change to a bottle writes an `events` row. That table is the audit trail.
 
+- `events.who` is always the phone's owner: asked once per phone ("Whose phone is this?": Austin, Alison, or someone else), kept in localStorage `cave-phone-user`, and shown at the bottom of every page with a Change link. `bottles.opened_by` is separate: whoever drank it, which can be someone else. History shows "opened by Winston, recorded by Austin" when they differ.
+
 - Before creating a wine, the app checks for an existing wine with the same producer, wine and vintage (ignoring case) and offers to add the bottle to it instead.
 - `cave_remove_bottle(code)` deletes a bottle added by mistake, only within 24 hours of adding it, logs a `removed` event, and deletes the wine if nothing else uses it.
 - Estimated values: the label read gives a quick guess (`claude`). Then `identify` mode `value` has Claude search the web (up to 3 searches, `web_search_20250305`) for that one wine and returns value, range, a note and up to 3 sources, saved as `web`. Automatic lookups from browsers are paused (`AUTO_LOOKUP = false` in Cellar.jsx) because several open tabs duplicated them. Planned: a nightly job that looks up each unchecked wine once, on a cheaper model.
@@ -109,7 +111,7 @@ Three states, picked by looking up `code` in `bottles`:
    - Take or upload a label photo. Upload it to Storage, call the `identify` function, show the returned fields in an editable form.
    - Or pick an existing wine from a search list, for a second bottle of something already in the cellar.
    - Save creates the `wines` row if needed, the `bottles` row and an `added` event.
-2. **In the cellar**: label photo, producer, name and vintage large. Below it: "Edit the details" (producer, wine, vintage, varietal, region, country, notes, and the bottle's location; see below), "Replace the photo" (retake, trimmed the same way, for every bottle of that wine), "Change the estimated value", and "Added by mistake? Remove this bottle" (first 24 hours only). One big button: "I'm opening this bottle". An optional "Who's opening?" field, remembered in localStorage. Confirm sets `status = opened`, `opened_at`, `opened_by` and writes an `opened` event.
+2. **In the cellar**: label photo, producer, name and vintage large. Below it: "Edit the details" (producer, wine, vintage, varietal, region, country, notes, and the bottle's location; see below), "Replace the photo" (retake, trimmed the same way, for every bottle of that wine), "Change the estimated value", and "Added by mistake? Remove this bottle" (first 24 hours only). One big button: "I'm opening this bottle". A "Who's opening it?" field, prefilled with the phone's owner, saved only as `opened_by`. Confirm sets `status = opened`, `opened_at`, `opened_by` and writes an `opened` event.
 3. **Opened**: "Opened Dec 12 by Alison." An Undo button puts it back in the cellar and writes `undo_open`. Undo is always available. "Edit the details" is here too.
 
 Editing details (for example a vintage that is only on the back label):
