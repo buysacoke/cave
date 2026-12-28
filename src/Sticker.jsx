@@ -26,7 +26,7 @@ import {
   splitBottle,
   setBottleLocation,
 } from './lib.js'
-import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, LocationPicker, EMPTY_WINE } from './ui.jsx'
+import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, LocationPicker, EMPTY_WINE, addTo } from './ui.jsx'
 
 export default function Sticker({ code }) {
   const [bottle, setBottle] = useState(undefined) // undefined = loading, null = unused sticker
@@ -243,7 +243,7 @@ function DetailsEditor({ bottle, onSaved }) {
     <div className={card}>
       <WineFields form={form} setForm={setForm} withValue={false} />
       <p className="text-xs text-muted">If the vintage isn't on the front label, it's often on the back. Leave it empty for NV.</p>
-      {inCellar && <LocationPicker value={location} onChange={setLocation} />}
+      {inCellar && <LocationPicker value={location} onChange={setLocation} label="Where is it?" remember={false} />}
       <Button onClick={save} disabled={busy}>
         {busy ? 'Saving…' : 'Save changes'}
       </Button>
@@ -600,7 +600,7 @@ function AddBottle({ code, onSaved }) {
       )}
       {error && <ErrorNote message={error} />}
       <Button onClick={() => save()} disabled={!canSave || !!status}>
-        {status === 'Saving…' ? 'Saving…' : mode === 'link' ? `Put sticker ${code} on this bottle` : 'Add to the cellar'}
+        {status === 'Saving…' ? 'Saving…' : mode === 'link' ? `Put sticker ${code} on this bottle` : addTo(location)}
       </Button>
     </div>
   )

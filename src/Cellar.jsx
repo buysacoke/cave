@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { supabase, wineTitle, formatDate, normalizeCode, stickerUrl, formatMoney, upgradeValues, needsLookup, photoUrl, hasSticker } from './lib.js'
-import { Header, ErrorNote } from './ui.jsx'
+import { supabase, wineTitle, formatDate, normalizeCode, stickerUrl, formatMoney, upgradeValues, needsLookup, photoUrl, hasSticker, moveBottlesTo } from './lib.js'
+import { Header, ErrorNote, Button, LocationPicker } from './ui.jsx'
 
 const AUTO_LOOKUP = false
 
@@ -44,8 +44,23 @@ function Thumb({ wine }) {
   )
 }
 
-function WineRow({ group: { wine, bottles }, open, onToggle }) {
+function Check({ on, some }) {
+  return (
+    <span
+      aria-hidden
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-sm font-bold ${
+        on ? 'border-wine bg-wine text-card' : some ? 'border-wine text-wine' : 'border-line bg-card'
+      }`}
+    >
+      {on ? '✓' : some ? '–' : ''}
+    </span>
+  )
+}
+
+function WineRow({ group: { wine, bottles }, open, onToggle, selecting, selected, onSelect }) {
   const single = bottles.length === 1
+  const codes = bottles.map((b) => b.code)
+  const picked = codes.filter((c) => selected.has(c)).length
   const meta = [wine?.vintage || 'NV', wine?.varietal, wine?.region].filter(Boolean).join(', ')
   const body = (
     <>
@@ -67,6 +82,38 @@ function WineRow({ group: { wine, bottles }, open, onToggle }) {
       </span>
     </>
   )
+  if (selecting) {
+    return (
+      <li>
+        <button
+          className="flex w-full items-center gap-3 p-3 text-left active:bg-sand"
+          onClick={() => onSelect(codes)}
+          aria-pressed={picked === codes.length}
+        >
+          <Check on={picked === codes.length} some={picked > 0} />
+          {body}
+          {!single && <span className="shrink-0 text-xs font-semibold text-muted">{picked}/{codes.length}</span>}
+        </button>
+        {!single && (
+          <ul className="flex flex-col gap-1 px-3 pb-3 pl-12 text-sm">
+            {bottles.map((b) => (
+              <li key={b.code}>
+                <button
+                  className="flex w-full items-center gap-3 rounded-lg border border-line bg-card px-3 py-2 text-left"
+                  onClick={() => onSelect([b.code])}
+                  aria-pressed={selected.has(b.code)}
+                >
+                  <Check on={selected.has(b.code)} />
+                  <span className="font-semibold">No. {b.code}</span>
+                  <span className="ml-auto text-muted">{b.location || 'no location'}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </li>
+    )
+  }
   if (single) {
     return (
       <li>
@@ -150,6 +197,34 @@ export default function Cellar() {
     })
   }, [])
 
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState(() => new Set())
+  const [moveTo, setMoveTo] = useState('')
+  const [moving, setMoving] = useState(false)
+  const toggle = (codes) =>
+    setSelected((cur) => {
+      const next = new Set(cur)
+      const all = codes.every((c) => next.has(c))
+      for (const c of codes) all ? next.delete(c) : next.add(c)
+      return next
+    })
+  const stopSelecting = () => {
+    setSelecting(false)
+    setSelected(new Set())
+  }
+  async function move() {
+    setMoving(true)
+    setError(null)
+    try {
+      const codes = [...selected]
+      await moveBottlesTo(codes, moveTo)
+      setBottles((bs) => bs.map((b) => (selected.has(b.code) ? { ...b, location: moveTo.trim() || null } : b)))
+      stopSelecting()
+    } catch (err) {
+      setError(err.message)
+    }
+    setMoving(false)
+  }
   const [filters, setFilters] = useState({})
   const [sort, setSort] = useState('name')
   const setFilter = (key) => (v) => setFilters((f) => ({ ...f, [key]: v }))
@@ -323,11 +398,53 @@ export default function Cellar() {
             </p>
           )}
           {groups.length > 0 && (
-            <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
+            <div className="flex items-center justify-between text-sm">
+              {selecting ? (
+                <button
+                  className="text-muted underline underline-offset-4"
+                  onClick={() => setSelected(selected.size === shown.length ? new Set() : new Set(shown.map((b) => b.code)))}
+                >
+                  {selected.size === shown.length ? 'Select none' : `Select all ${shown.length}`}
+                </button>
+              ) : (
+                <span className="text-muted">Tap Select to move bottles</span>
+              )}
+              <button
+                className={`rounded-full px-3 py-1 font-semibold ${selecting ? 'bg-wine text-card' : 'border border-line'}`}
+                onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+              >
+                {selecting ? 'Done' : 'Select'}
+              </button>
+            </div>
+          )}
+          {groups.length > 0 && (
+            <ul className={`divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card ${selecting ? 'mb-56' : ''}`}>
               {groups.map((g) => (
-                <WineRow key={g.wine?.id} group={g} open={open === g.wine?.id} onToggle={() => setOpen(open === g.wine?.id ? null : g.wine?.id)} />
+                <WineRow
+                  key={g.wine?.id}
+                  group={g}
+                  open={open === g.wine?.id}
+                  onToggle={() => setOpen(open === g.wine?.id ? null : g.wine?.id)}
+                  selecting={selecting}
+                  selected={selected}
+                  onSelect={toggle}
+                />
               ))}
             </ul>
+          )}
+          {selecting && (
+            <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper/95 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur">
+              <div className="mx-auto flex max-w-xl flex-col gap-3">
+                <LocationPicker value={moveTo} onChange={setMoveTo} label={`Move ${selected.size} selected to`} remember={false} />
+                <Button onClick={move} disabled={!selected.size || moving}>
+                  {moving
+                    ? 'Moving…'
+                    : selected.size
+                      ? `Move ${selected.size} ${selected.size === 1 ? 'bottle' : 'bottles'} to ${moveTo || 'no location'}`
+                      : 'Tick the bottles to move'}
+                </Button>
+              </div>
+            </div>
           )}
         </div>
       )}

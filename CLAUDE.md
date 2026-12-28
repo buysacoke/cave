@@ -101,7 +101,7 @@ Photo path for bottles with no sticker, or people who don't scan stickers.
 - Match: show the wine, how many bottles are in the cellar, and "I'm opening this bottle" (prefers a bottle with no sticker, with a picker when there are several), or "I'm adding another bottle of this".
 - No match: show close wines to pick from, or a prefilled form to add it as a new wine.
 - Every label photo has its sides trimmed around the label box `identify` returns (with generous margin) before it is saved. The full height is always kept so the top and bottom of the bottle are never cut off.
-- Location is a dropdown (`LocationPicker`): No location, Wine fridge, Wine cave, any location already used on a bottle, or "Add a new location". The last pick is remembered on the phone, and a poster's location overrides it.
+- Location is a dropdown (`LocationPicker`): No location, Wine fridge, Wine cave, any location already used on a bottle, or "Add a new location". The last pick is remembered on the phone for 2 hours (then back to No location), and a poster's location overrides it. Save buttons name the location ("Add to Wine cave") so a carried-over pick is seen before saving.
 
 ### Sticker view (`?b=042`)
 
@@ -125,6 +125,7 @@ Opening must be idempotent: update only where `status = 'in_cellar'`, so a doubl
 
 - Bottles in the cellar grouped by wine, one compact row each with a label thumbnail (lazy loaded), vintage, varietal, region and value.
 - A row with one bottle links straight to that bottle. A row with several shows "N bottles" and expands to list them, each linking to its bottle.
+- "Select" turns on checkboxes (per wine row, and per bottle for wines with several), with "Select all N" for what the filters show. A bar at the bottom moves the ticked bottles to one location (`LocationPicker`), writing an `edited` event per bottle.
 - Search box plus filter chips (native pickers): Winery, Varietal, Region, Country, Vintage (NV included), Location, with bottle counts; and Sort (A to Z, oldest first, most valuable, recently added). "Showing X of Y bottles" and Clear when filtering.
 - A "History" tab listing recent events.
 - A box to type a sticker number and jump to `?b={code}`.

@@ -16,7 +16,7 @@ import {
   rememberedLocation,
   stickerCodeInPhoto,
 } from './lib.js'
-import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, DuplicateNotice, LocationPicker, EMPTY_WINE } from './ui.jsx'
+import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, DuplicateNotice, LocationPicker, EMPTY_WINE, addTo } from './ui.jsx'
 
 // Photo path: photograph a label, and the app finds it in the cellar (to open it) or adds it.
 export default function Scan({ location: placeLocation }) {
@@ -269,7 +269,14 @@ function MatchView({ wine, bottles, shot, location, setLocation, onOpened, onAdd
           disabled={busy}
           onClick={() => run(async () => onAdded(await addBottle({ wineId: wine.id, location })))}
         >
-          {n ? "I'm adding another bottle of this" : 'Add a bottle of this wine'}
+          {n ? (
+            <span className="flex flex-col leading-tight">
+              <span>I'm adding another bottle</span>
+              <span className="text-sm font-normal">{location ? `to ${location}` : 'no location'}</span>
+            </span>
+          ) : (
+            addTo(location)
+          )}
         </Button>
       </div>
       <button className="text-sm text-muted underline underline-offset-4" onClick={onNotIt}>
@@ -347,7 +354,7 @@ function NewView({ shot, form, setForm, similar, location, setLocation, onPickSi
       <LocationPicker value={location} onChange={setLocation} />
       {error && <ErrorNote message={error} />}
       <Button onClick={() => save()} disabled={busy || !(form.producer || form.name)}>
-        {busy ? 'Adding…' : 'Add to the cellar'}
+        {busy ? 'Adding…' : addTo(location)}
       </Button>
     </div>
   )

@@ -318,23 +318,27 @@ export async function setValueByHand(wineId, value) {
 
 // Locations: the defaults plus any already used, and the last one picked on this phone.
 const LOCATION_KEY = 'cave-location'
+// The last pick is reused for 2 hours (one session of shelving bottles), then it goes back to "No location"
+// so an old pick can't silently carry over to a later day.
+const LOCATION_FOR = 2 * 3600 * 1000
 export const rememberedLocation = () => {
   try {
-    return localStorage.getItem(LOCATION_KEY) || ''
+    const { loc, at } = JSON.parse(localStorage.getItem(LOCATION_KEY) || '{}')
+    return loc && Date.now() - at < LOCATION_FOR ? loc : ''
   } catch {
     return ''
   }
 }
 export const rememberLocation = (loc) => {
   try {
-    localStorage.setItem(LOCATION_KEY, loc || '')
+    localStorage.setItem(LOCATION_KEY, JSON.stringify({ loc: loc || '', at: Date.now() }))
   } catch {
     /* private browsing */
   }
 }
 export async function knownLocations() {
   const { data } = await supabase.from('bottles').select('location').not('location', 'is', null)
-  const used = (data || []).map((b) => b.location.trim()).filter(Boolean)
+  const used = (data || []).map((b) => (b.location || '').trim()).filter(Boolean)
   const all = [...Object.values(LOCATIONS), ...used]
   const seen = new Map()
   for (const l of all) if (!seen.has(l.toLowerCase())) seen.set(l.toLowerCase(), l)
@@ -453,4 +457,13 @@ export async function stickerCodeInPhoto(file) {
     /* no QR, or the browser couldn't read the photo: fall back to reading the label */
   }
   return null
+}
+
+// Move several bottles to one location at once, with one 'edited' event per bottle.
+export async function moveBottlesTo(codes, location) {
+  if (!codes.length) return
+  const { error } = await supabase.from('bottles').update({ location: location?.trim() || null }).in('code', codes)
+  if (error) throw new Error(friendlyError(error.message))
+  const who = phoneUser() || null
+  await supabase.from('events').insert(codes.map((code) => ({ code, kind: 'edited', who })))
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { photoUrl, wineTitle, formatMoney, hasSticker, knownLocations, rememberLocation, setPhoneUser } from './lib.js'
+import { photoUrl, wineTitle, formatMoney, hasSticker, knownLocations, rememberLocation, setPhoneUser, LOCATIONS } from './lib.js'
 
 const PEOPLE = ['Austin', 'Alison']
 
@@ -198,22 +198,27 @@ export function ValueLine({ wine }) {
 const NEW = '__new__'
 
 // Where is the bottle: pick a known place, none, or add a new one. Remembers the pick on this phone.
-export function LocationPicker({ value, onChange }) {
-  const [options, setOptions] = useState([])
+// Save buttons name the location, so a carried-over pick is seen before it is saved.
+export const addTo = (location) => (location ? `Add to ${location}` : 'Add (no location)')
+
+export function LocationPicker({ value, onChange, label = 'Where is it going? (optional)', remember = true }) {
+  const [options, setOptions] = useState(Object.values(LOCATIONS))
   const [adding, setAdding] = useState(false)
   useEffect(() => {
-    knownLocations().then(setOptions)
+    knownLocations()
+      .then(setOptions)
+      .catch(() => {})
   }, [])
   const list = value && !options.some((o) => o.toLowerCase() === value.toLowerCase()) && !adding ? [...options, value] : options
   const set = (v) => {
     onChange(v)
-    rememberLocation(v)
+    if (remember) rememberLocation(v)
   }
   const cls = 'w-full rounded-xl border border-line bg-card px-3 py-2.5 text-base outline-none focus:border-wine'
   return (
     <div className="flex flex-col gap-1">
       <label className="flex flex-col gap-1">
-        <span className="text-xs font-semibold tracking-wide text-muted uppercase">Where is it? (optional)</span>
+        <span className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</span>
         <select
           className={cls}
           value={adding ? NEW : value || ''}
