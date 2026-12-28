@@ -1,0 +1,26 @@
+# One-off: style a few real photos at full size and upload them as an artifact. Saves nothing to Supabase.
+name: Photo preview
+on:
+  push:
+    branches: [photo-preview]
+  workflow_dispatch: {}
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - working-directory: scripts
+        run: |
+          pip install -r requirements-photos.txt
+          python preview_photos.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-preview
+          path: scripts/preview/

@@ -1,8 +1,10 @@
 """Two looks for a label photo, made from a cutout mask of the bottle (rembg, runs locally, free).
 
 plain: the bottle on a flat background in the app's paper colour.
-faded: the original scene in soft, washed-out black and white, with the bottle in full colour.
+faded: the scene in dim, slightly warm black and white with darker corners ("moody, a little warm"),
+       with the bottle in full colour. This is the one the app shows.
 """
+import numpy as np
 from PIL import Image, ImageFilter, ImageOps, ImageChops
 from rembg import new_session, remove
 
@@ -31,10 +33,19 @@ def plain(img: Image.Image, m: Image.Image) -> Image.Image:
 
 
 def faded(img: Image.Image, m: Image.Image) -> Image.Image:
-    grey = ImageOps.grayscale(img).filter(ImageFilter.GaussianBlur(img.width // 250 + 1))
-    grey = ImageOps.autocontrast(grey, cutoff=2).convert("RGB")
-    washed = Image.blend(grey, Image.new("RGB", img.size, PAPER), 0.55)
-    return Image.composite(img, washed, m)
+    w, h = img.size
+    g = ImageOps.grayscale(img).filter(ImageFilter.GaussianBlur(w // 250 + 1))
+    g = np.asarray(ImageOps.autocontrast(g, cutoff=2), dtype=np.float32) / 255
+    # Warm grey: a touch of brown in the shadows.
+    tone = np.stack([g * 235 + 7.5, g * 212.5 + 9, g * 190 + 10], -1)
+    # Dim it toward a dark warm brown...
+    tone = tone * 0.65 + np.array([44, 35, 28], dtype=np.float32) * 0.35
+    # ...and darken the corners.
+    y, x = np.ogrid[:h, :w]
+    d = np.sqrt(((x - w / 2) / (w / 2)) ** 2 + ((y - h / 2) / (h / 2)) ** 2) / 1.4
+    tone *= (1 - 0.5 * np.clip(d, 0, 1) ** 2)[..., None]
+    bg = Image.fromarray(tone.clip(0, 255).astype(np.uint8))
+    return Image.composite(img, bg, m)
 
 
 def styles(img: Image.Image):
