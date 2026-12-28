@@ -5,7 +5,7 @@ A wine cellar inventory for one household. Every bottle carries a numbered QR st
 ## Principles
 
 - As simple as possible. Two users, a few hundred bottles, no growth plans.
-- No auth anywhere. Having the sticker in hand is permission.
+- Anyone can view; only people on the household list can change things. They sign in with an email code (no passwords) and stay signed in on that device.
 - Online only. No PWA, no offline mode, no service worker.
 - Two platforms only: GitHub Pages for the site, Supabase for everything else.
 
@@ -72,7 +72,14 @@ create table events (
 
 Every change to a bottle writes an `events` row. That table is the audit trail.
 
-- `events.who` is always the phone's owner: asked once per device ("Whose phone or computer is this?": Austin, Alison, or someone else), kept in localStorage `cave-phone-user`, and shown at the bottom of every page with a Change link. `bottles.opened_by` is separate: whoever drank it, which can be someone else. History shows "opened by Winston, recorded by Austin" when they differ.
+- `events.who` is set by the database from the signed-in account (`cave_event_who` trigger), so it can't be faked. `bottles.opened_by` is separate: whoever drank it, which can be someone else. History shows "opened by Winston, recorded by Austin" when they differ.
+
+## Sign-in (`supabase/sign-in.sql`)
+
+- Supabase Auth, email one-time codes only (`signInWithOtp` then `verifyOtp` type `email`). The Magic Link and Confirm signup email templates show `{{ .Token }}`. Emails go through Resend as custom SMTP (Supabase's built-in sender only reaches team members).
+- `cave_members` (email, name, role owner|guest) is the list. A trigger on `auth.users` refuses any email not on it, so strangers never get a code. Owners add and remove people from the footer ("People who can make changes"); removal takes effect immediately because every rule checks the list on each request.
+- RLS on: `anon` can only select. `authenticated` can insert and update only if `cave_is_member()`. Uploads to `labels` and `cave_remove_bottle` are members only. `identify` checks the caller's token and membership itself.
+- Signed out, pages are read-only with "Sign in to …" prompts (`MembersOnly`).
 
 - Before creating a wine, the app checks for an existing wine with the same producer, wine and vintage (ignoring case) and offers to add the bottle to it instead.
 - `cave_remove_bottle(code)` deletes a bottle added by mistake, only within 24 hours of adding it, logs a `removed` event, and deletes the wine if nothing else uses it.

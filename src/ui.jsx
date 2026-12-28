@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import { photoUrl, wineTitle, formatMoney, hasSticker, knownLocations, rememberLocation, setPhoneUser, LOCATIONS } from './lib.js'
+import { photoUrl, wineTitle, formatMoney, hasSticker, knownLocations, rememberLocation, LOCATIONS } from './lib.js'
 
-const PEOPLE = ['Austin', 'Alison']
 
 export function Header({ code }) {
   return (
@@ -250,73 +249,6 @@ export function LocationPicker({ value, onChange, label = 'Where is it going? (o
           onChange={(e) => set(e.target.value)}
           aria-label="New location"
         />
-      )}
-    </div>
-  )
-}
-
-// Asks once whose phone this is, then shows it at the bottom of every page with a way to change it.
-export function PhoneOwner({ name, onChange }) {
-  const [editing, setEditing] = useState(!name)
-  const [other, setOther] = useState(false)
-  const [typed, setTyped] = useState('')
-  const pick = (n) => {
-    if (!n.trim()) return
-    setPhoneUser(n)
-    onChange(n.trim())
-    setEditing(false)
-    setOther(false)
-  }
-  if (!editing && name) {
-    return (
-      <p className="mt-10 text-center text-xs text-muted">
-        This is {name}'s device. Everything done here is recorded under {name}.{' '}
-        <button className="underline underline-offset-4" onClick={() => setEditing(true)}>
-          Change
-        </button>
-      </p>
-    )
-  }
-  return (
-    <div className="mb-6 flex flex-col gap-3 rounded-2xl border-2 border-wine/40 bg-card p-5">
-      <p className="font-serif text-2xl leading-tight">Whose phone or computer is this?</p>
-      <p className="text-sm text-muted">
-        Cave puts this name on everything done from this device. Set it once. It's about the device, not about who is
-        drinking.
-      </p>
-      <div className="grid grid-cols-2 gap-2">
-        {PEOPLE.map((p) => (
-          <Button key={p} variant={name === p ? 'primary' : 'ghost'} onClick={() => pick(p)}>
-            {p}
-          </Button>
-        ))}
-      </div>
-      {!other ? (
-        <button className="text-sm text-muted underline underline-offset-4" onClick={() => setOther(true)}>
-          Someone else
-        </button>
-      ) : (
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            pick(typed)
-          }}
-        >
-          <input
-            autoFocus
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            placeholder="Name"
-            className="flex-1 rounded-xl border border-line bg-card px-3 py-2.5 outline-none focus:border-wine"
-          />
-          <button className="rounded-xl bg-wine px-4 font-semibold text-card">Save</button>
-        </form>
-      )}
-      {name && (
-        <button className="text-sm text-muted underline underline-offset-4" onClick={() => setEditing(false)}>
-          Cancel
-        </button>
       )}
     </div>
   )

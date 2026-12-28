@@ -34,8 +34,10 @@ export function formatDate(iso) {
 // Turn database and function errors into something readable.
 export function friendlyError(message) {
   const m = String(message || 'Something went wrong')
-  const limit = m.match(/CAVE_LIMIT: (.*)/)
-  return limit ? limit[1] : m
+  const ours = m.match(/CAVE_(?:LIMIT|AUTH): (.*)/)
+  if (ours) return ours[1]
+  if (/row-level security|permission denied/i.test(m)) return 'Sign in to make changes.'
+  return m
 }
 
 // supabase.functions.invoke hides the function's own error text. Dig it out.
@@ -70,24 +72,13 @@ export async function shrinkPhoto(file, max = 1600) {
   return { blob, base64 }
 }
 
-// Whose phone this is. Set once per phone and put on every event recorded from it.
-// "Who's opening it?" is separate: it only records who drank the bottle and never changes this.
-const PHONE_KEY = 'cave-phone-user'
-export const phoneUser = () => {
-  try {
-    localStorage.removeItem('cave-who') // old setting that mixed up the two
-    return localStorage.getItem(PHONE_KEY) || ''
-  } catch {
-    return ''
-  }
+// Who is signed in (set by the sign-in provider). The database puts this name on history itself;
+// the app uses it to prefill "Who's opening it?".
+let member = null
+export const setCurrentMember = (m) => {
+  member = m
 }
-export const setPhoneUser = (name) => {
-  try {
-    localStorage.setItem(PHONE_KEY, (name || '').trim())
-  } catch {
-    /* private browsing */
-  }
-}
+export const phoneUser = () => member?.name || ''
 export const rememberedWho = phoneUser
 
 // Bottles added by photo (no sticker yet) get numbers from 1001 up.
@@ -466,4 +457,46 @@ export async function moveBottlesTo(codes, location) {
   if (error) throw new Error(friendlyError(error.message))
   const who = phoneUser() || null
   await supabase.from('events').insert(codes.map((code) => ({ code, kind: 'edited', who })))
+}
+
+// ---- Sign-in: email and a 6-digit code, only for emails on the list ----
+
+export async function sendCode(email) {
+  const { error } = await supabase.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { shouldCreateUser: true } })
+  if (!error) return
+  // The list check runs when Supabase creates the account, and comes back as a generic database error.
+  if (/database error|not on the list/i.test(error.message)) throw new Error('That email is not on the list. Ask Austin or Alison to add it.')
+  if (/rate|seconds/i.test(error.message)) throw new Error('A code was just sent. Wait a minute before asking for another.')
+  throw new Error(error.message)
+}
+
+export async function checkCode(email, code) {
+  const { error } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: 'email' })
+  if (error) throw new Error(/expired|invalid/i.test(error.message) ? 'That code is wrong or has expired. Try again, or get a new one.' : error.message)
+}
+
+export async function fetchMe() {
+  const { data } = await supabase.rpc('cave_me')
+  return data || null
+}
+
+export async function listMembers() {
+  const { data, error } = await supabase.from('cave_members').select('*').order('role').order('name')
+  if (error) throw new Error(friendlyError(error.message))
+  return data
+}
+
+export async function addMember({ email, name, role = 'guest' }) {
+  const clean = email.trim().toLowerCase()
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) throw new Error('That doesn\'t look like an email address.')
+  if (!name.trim()) throw new Error('Add a name, so history shows who did what.')
+  const { error } = await supabase
+    .from('cave_members')
+    .insert({ email: clean, name: name.trim(), role, added_by: phoneUser() || null })
+  if (error) throw new Error(error.code === '23505' ? 'That email is already on the list.' : friendlyError(error.message))
+}
+
+export async function removeMember(email) {
+  const { error } = await supabase.from('cave_members').delete().eq('email', email)
+  if (error) throw new Error(friendlyError(error.message))
 }

@@ -1,6 +1,7 @@
 // Reads a wine label photo with Claude and returns structured fields.
 // Deploy: supabase functions deploy identify --no-verify-jwt
 //   (or paste into Edge Functions > Deploy a new function > Via Editor, then turn off JWT verification)
+// Only people on the cave_members list can use it: the caller's sign-in token is checked below.
 // Secret: ANTHROPIC_API_KEY. SUPABASE_URL and the admin key are provided by Supabase.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -149,8 +150,18 @@ Deno.serve(async (req) => {
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(mediaType)) return json({ error: 'Unsupported image type' }, 400)
     }
 
-    // Count this read against the daily limit before spending anything on Claude.
     const db = createClient(Deno.env.get('SUPABASE_URL')!, adminKey())
+
+    // Signed in, and on the list? (The public site key alone is not enough.)
+    const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+    const { data: who } = token ? await db.auth.getUser(token) : { data: { user: null } }
+    const email = who?.user?.email?.toLowerCase()
+    const { data: member } = email
+      ? await db.from('cave_members').select('name').eq('email', email).maybeSingle()
+      : { data: null }
+    if (!member) return json({ error: 'Sign in to read labels.' }, 401)
+
+    // Count this read against the daily limit before spending anything on Claude.
     const { data: allowed, error: countError } = await db.rpc('cave_count_label_read', { max_per_day: DAILY_LABEL_READS })
     if (countError) return json({ error: `Usage check failed: ${countError.message}` }, 500)
     if (!allowed) {

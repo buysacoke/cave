@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase, wineTitle, formatDate, normalizeCode, stickerUrl, formatMoney, upgradeValues, needsLookup, photoUrl, hasSticker, moveBottlesTo } from './lib.js'
 import { Header, ErrorNote, Button, LocationPicker } from './ui.jsx'
+import { useAuth } from './auth.jsx'
 
 const AUTO_LOOKUP = false
 
@@ -312,6 +313,7 @@ export default function Cellar() {
     })
   }, [])
 
+  const { member } = useAuth()
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState(() => new Set())
   const [moveTo, setMoveTo] = useState('')
@@ -528,7 +530,7 @@ export default function Cellar() {
               {total ? 'Nothing matches.' : 'The cellar is empty. Tap Scan a bottle to add one.'}
             </p>
           )}
-          {groups.length > 0 && (
+          {groups.length > 0 && member && (
             <div className="flex items-center justify-between text-sm">
               {selecting ? (
                 <button

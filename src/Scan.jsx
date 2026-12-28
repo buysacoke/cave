@@ -16,6 +16,7 @@ import {
   rememberedLocation,
   stickerCodeInPhoto,
 } from './lib.js'
+import { MembersOnly } from './auth.jsx'
 import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, DuplicateNotice, LocationPicker, EMPTY_WINE, addTo } from './ui.jsx'
 
 // Photo path: photograph a label, and the app finds it in the cellar (to open it) or adds it.
@@ -102,12 +103,14 @@ export default function Scan({ location: placeLocation }) {
               what you're doing.
             </p>
           </div>
-          <PhotoPicker
-            prompt="Take a photo"
-            hint="Of the front label, or of the Cave sticker"
-            onFile={onFile}
-            disabled={step === 'reading'}
-          />
+          <MembersOnly reason="to scan bottles">
+            <PhotoPicker
+              prompt="Take a photo"
+              hint="Of the front label, or of the Cave sticker"
+              onFile={onFile}
+              disabled={step === 'reading'}
+            />
+          </MembersOnly>
           {status && <p className="text-center text-muted">{status}</p>}
           <ol className="flex flex-col gap-2 text-sm text-muted">
             {[
@@ -251,7 +254,7 @@ function MatchView({ wine, bottles, shot, location, setLocation, onOpened, onAdd
           )}
           <Field label="Who's opening it?" value={who} onChange={setWho} placeholder="Name" />
           <p className="-mt-2 text-xs text-muted">
-            Only notes who drank it. {phoneUser() ? `It's still recorded as done on ${phoneUser()}'s device.` : ''}
+            Only notes who drank it. {phoneUser() ? `The history still shows ${phoneUser()} recorded it.` : ''}
           </p>
           <Button disabled={busy} onClick={() => run(async () => { await openBottle(code, who); onOpened(code) })}>
             {busy ? 'Saving…' : 'Yes, open it'}

@@ -26,6 +26,7 @@ import {
   splitBottle,
   setBottleLocation,
 } from './lib.js'
+import { MembersOnly, useAuth } from './auth.jsx'
 import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, LocationPicker, EMPTY_WINE, addTo } from './ui.jsx'
 
 export default function Sticker({ code }) {
@@ -52,7 +53,12 @@ export default function Sticker({ code }) {
       <Header code={code} />
       {error && <ErrorNote message={error} onRetry={load} />}
       {!error && bottle === undefined && <p className="text-muted">Looking up sticker {code}…</p>}
-      {!error && bottle === null && <AddBottle code={code} onSaved={load} />}
+      {!error && bottle === null && <UnusedNote code={code} />}
+      {!error && bottle === null && (
+        <MembersOnly reason="to add a bottle">
+          <AddBottle code={code} onSaved={load} />
+        </MembersOnly>
+      )}
       {!error && bottle?.status === 'in_cellar' && <InCellar bottle={bottle} onChanged={load} />}
       {!error && bottle?.status === 'opened' && <Opened bottle={bottle} onChanged={load} />}
       <a href={import.meta.env.BASE_URL} className="text-center text-sm text-muted underline underline-offset-4">
@@ -62,7 +68,31 @@ export default function Sticker({ code }) {
   )
 }
 
-function InCellar({ bottle, onChanged }) {
+function UnusedNote({ code }) {
+  const { member, ready } = useAuth()
+  if (!ready || member) return null
+  return (
+    <div>
+      <p className="font-serif text-3xl leading-tight">New sticker</p>
+      <p className="text-muted">Sticker {code} isn't on a bottle yet.</p>
+    </div>
+  )
+}
+
+function InCellar(props) {
+  const { member, ready } = useAuth()
+  if (ready && !member) {
+    return (
+      <div className="flex flex-col gap-5">
+        <WineCard wine={props.bottle.wine} location={props.bottle.location} />
+        <MembersOnly reason="to open or edit this bottle" />
+      </div>
+    )
+  }
+  return <InCellarEditable {...props} />
+}
+
+function InCellarEditable({ bottle, onChanged }) {
   const [who, setWho] = useState(phoneUser())
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -91,7 +121,7 @@ function InCellar({ bottle, onChanged }) {
           <p className="text-sm text-muted">This takes it out of the cellar inventory. You can undo it.</p>
           <Field label="Who's opening it?" value={who} onChange={setWho} placeholder="Name" />
           <p className="-mt-2 text-xs text-muted">
-            Only notes who drank it. {phoneUser() ? `It's still recorded as done on ${phoneUser()}'s device.` : ''}
+            Only notes who drank it. {phoneUser() ? `The history still shows ${phoneUser()} recorded it.` : ''}
           </p>
           <Button onClick={open} disabled={busy}>
             {busy ? 'Saving…' : 'Yes, open it'}
@@ -393,12 +423,14 @@ function Opened({ bottle, onChanged }) {
           {bottle.opened_by ? ` by ${bottle.opened_by}` : ''}.
         </p>
       </div>
-      <Button variant="ghost" onClick={undo} disabled={busy}>
-        {busy ? 'Undoing…' : 'Undo, put it back in the cellar'}
-      </Button>
-      <div className="flex flex-col items-center">
-        <DetailsEditor bottle={bottle} onSaved={onChanged} />
-      </div>
+      <MembersOnly reason="to undo or edit" big={false}>
+        <Button variant="ghost" onClick={undo} disabled={busy}>
+          {busy ? 'Undoing…' : 'Undo, put it back in the cellar'}
+        </Button>
+        <div className="flex flex-col items-center">
+          <DetailsEditor bottle={bottle} onSaved={onChanged} />
+        </div>
+      </MembersOnly>
       {error && <ErrorNote message={error} />}
     </div>
   )
