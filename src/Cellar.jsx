@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { supabase, wineTitle, formatDate, normalizeCode, stickerUrl, formatMoney, upgradeValues, needsLookup, photoUrl, hasSticker, moveBottlesTo, winePhoto } from './lib.js'
-import { Header, ErrorNote, Button, LocationPicker } from './ui.jsx'
+import { supabase, wineTitle, formatDate, normalizeCode, stickerUrl, formatMoney, upgradeValues, needsLookup, photoUrl, hasSticker, moveBottlesTo, restoreLocations, knownLocations, winePhoto } from './lib.js'
+import { Header, ErrorNote, CloseIcon } from './ui.jsx'
 import { useAuth } from './auth.jsx'
 
 const AUTO_LOOKUP = false // never per visit: several open tabs would each look up the same wines
@@ -40,7 +40,7 @@ function Chip({ label, value, active, children }) {
   )
 }
 
-function Thumb({ wine, size = 'h-16 w-12' }) {
+function Thumb({ wine, size = 'h-[4.5rem] w-14' }) {
   const src = winePhoto(wine)
   return src ? (
     <img src={src} alt="" loading="lazy" decoding="async" className={`${size} block shrink-0 rounded-lg bg-sand object-cover`} />
@@ -50,7 +50,7 @@ function Thumb({ wine, size = 'h-16 w-12' }) {
 }
 
 // Wide screens: one table row per wine, sortable by clicking a column heading.
-function CellarTable({ groups, open, setOpen, selecting, selected, onSelect, sort, setSort }) {
+function CellarTable({ groups, open, setOpen, selectable, selected, onSelect, onSelectAll, allSelected, someSelected, sort, setSort }) {
   const head = (label, key, cls = '') => (
     <th className={`px-3 py-2 text-left font-semibold ${cls}`}>
       {key ? (
@@ -65,11 +65,17 @@ function CellarTable({ groups, open, setOpen, selecting, selected, onSelect, sor
   )
   const go = (code) => (window.location.href = stickerUrl(code))
   return (
-    <div className={`hidden overflow-hidden rounded-2xl border border-line bg-card md:block ${selecting ? 'mb-32' : ''}`}>
+    <div className="hidden overflow-hidden rounded-2xl border border-line bg-card md:block">
       <table className="w-full text-sm">
         <thead className="border-b border-line bg-sand/50 text-xs tracking-wide text-muted uppercase">
           <tr>
-            {selecting && <th className="w-10" />}
+            {selectable && (
+              <th className="w-10 pl-3">
+                <button onClick={onSelectAll} aria-label="Select all" className="flex">
+                  <Check on={allSelected} some={someSelected && !allSelected} />
+                </button>
+              </th>
+            )}
             <th className="w-14" />
             {head('Wine', 'name')}
             {head('Vintage', 'vintage')}
@@ -86,19 +92,23 @@ function CellarTable({ groups, open, setOpen, selecting, selected, onSelect, sor
             const codes = bottles.map((b) => b.code)
             const picked = codes.filter((c) => selected.has(c)).length
             const single = bottles.length === 1
-            const isOpen = selecting ? !single : open === wine?.id
+            const isOpen = open === wine?.id
             const locations = [...new Set(bottles.map((b) => b.location || ''))]
             const latest = bottles.reduce((a, b) => (a.added_at > b.added_at ? a : b)).added_at
-            const onRow = () => (selecting ? onSelect(codes) : single ? go(codes[0]) : setOpen(isOpen ? null : wine?.id))
+            const onRow = () => (single ? go(codes[0]) : setOpen(isOpen ? null : wine?.id))
+            const tick = (e, list) => {
+              e.stopPropagation()
+              onSelect(list)
+            }
             return [
               <tr key={wine?.id} onClick={onRow} className="cursor-pointer hover:bg-sand/40">
-                {selecting && (
-                  <td className="px-3">
+                {selectable && (
+                  <td className="pl-3" onClick={(e) => tick(e, codes)}>
                     <Check on={picked === codes.length} some={picked > 0} />
                   </td>
                 )}
-                <td className="py-2 pl-3">
-                  <Thumb wine={wine} size="h-12 w-9" />
+                <td className="py-1 pl-3">
+                  <Thumb wine={wine} size="h-[3.75rem] w-12" />
                 </td>
                 <td className="px-3 py-2">
                   <span className="font-serif text-lg leading-tight">{wineTitle(wine)}</span>
@@ -114,7 +124,7 @@ function CellarTable({ groups, open, setOpen, selecting, selected, onSelect, sor
                     1
                   ) : (
                     <span className="rounded-full bg-sand px-2 py-0.5 text-xs font-semibold">
-                      {selecting ? `${picked}/${codes.length}` : `${codes.length} ${isOpen ? '▴' : '▾'}`}
+                      {`${codes.length} ${isOpen ? '▴' : '▾'}`}
                     </span>
                   )}
                 </td>
@@ -133,11 +143,11 @@ function CellarTable({ groups, open, setOpen, selecting, selected, onSelect, sor
                 ? bottles.map((b) => (
                     <tr
                       key={b.code}
-                      onClick={() => (selecting ? onSelect([b.code]) : go(b.code))}
+                      onClick={() => go(b.code)}
                       className="cursor-pointer bg-paper/60 hover:bg-sand/40"
                     >
-                      {selecting && (
-                        <td className="px-3">
+                      {selectable && (
+                        <td className="pl-3" onClick={(e) => tick(e, [b.code])}>
                           <Check on={selected.has(b.code)} />
                         </td>
                       )}
@@ -202,7 +212,7 @@ function WineRow({ group: { wine, bottles }, open, onToggle, selecting, selected
     return (
       <li>
         <button
-          className="flex w-full items-center gap-3 p-3 text-left active:bg-sand"
+          className="flex w-full items-center gap-3 px-3 py-2 text-left active:bg-sand"
           onClick={() => onSelect(codes)}
           aria-pressed={picked === codes.length}
         >
@@ -233,7 +243,7 @@ function WineRow({ group: { wine, bottles }, open, onToggle, selecting, selected
   if (single) {
     return (
       <li>
-        <a href={stickerUrl(bottles[0].code)} className="flex items-center gap-3 p-3 active:bg-sand">
+        <a href={stickerUrl(bottles[0].code)} className="flex items-center gap-3 px-3 py-2 active:bg-sand">
           {body}
           <span aria-hidden className="shrink-0 text-muted">›</span>
         </a>
@@ -242,7 +252,7 @@ function WineRow({ group: { wine, bottles }, open, onToggle, selecting, selected
   }
   return (
     <li>
-      <button className="flex w-full items-center gap-3 p-3 text-left active:bg-sand" onClick={onToggle} aria-expanded={open}>
+      <button className="flex w-full items-center gap-3 px-3 py-2 text-left active:bg-sand" onClick={onToggle} aria-expanded={open}>
         {body}
         <span className="shrink-0 rounded-full bg-sand px-2.5 py-1 text-xs font-semibold whitespace-nowrap">
           {bottles.length} bottles {open ? '▴' : '▾'}
@@ -276,7 +286,7 @@ function byLine(e, bottle) {
   return e.who ? ` by ${e.who}` : ''
 }
 
-const KIND_LABEL = { added: 'Added', opened: 'Opened', undo_open: 'Put back', edited: 'Edited', removed: 'Removed' }
+const KIND_LABEL = { added: 'Added', opened: 'Opened', undo_open: 'Put back', edited: 'Edited', removed: 'Removed', moved: 'Moved' }
 
 export default function Cellar() {
   const [tab, setTab] = useState('cellar')
@@ -316,8 +326,17 @@ export default function Cellar() {
   const { member } = useAuth()
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState(() => new Set())
-  const [moveTo, setMoveTo] = useState('')
   const [moving, setMoving] = useState(false)
+  const [toast, setToast] = useState(null) // { text, places, to }
+  const [places, setPlaces] = useState(['Wine fridge', 'Wine cave'])
+  useEffect(() => {
+    knownLocations().then(setPlaces).catch(() => {})
+  }, [bottles?.length])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 10000)
+    return () => clearTimeout(t)
+  }, [toast])
   const toggle = (codes) =>
     setSelected((cur) => {
       const next = new Set(cur)
@@ -329,18 +348,36 @@ export default function Cellar() {
     setSelecting(false)
     setSelected(new Set())
   }
-  async function move() {
+  const reloadEvents = () =>
+    supabase.from('events').select('*').order('at', { ascending: false }).limit(100).then((r) => !r.error && setEvents(r.data))
+  const setLocal = (map) => setBottles((bs) => bs.map((b) => (b.code in map ? { ...b, location: map[b.code] } : b)))
+  async function move(dest) {
+    const to = dest?.trim() || null
+    const codes = [...selected]
+    const before = Object.fromEntries((bottles || []).filter((b) => selected.has(b.code)).map((b) => [b.code, b.location || null]))
     setMoving(true)
     setError(null)
     try {
-      const codes = [...selected]
-      await moveBottlesTo(codes, moveTo)
-      setBottles((bs) => bs.map((b) => (selected.has(b.code) ? { ...b, location: moveTo.trim() || null } : b)))
+      await moveBottlesTo(codes, to, before)
+      setLocal(Object.fromEntries(codes.map((c) => [c, to])))
       stopSelecting()
+      reloadEvents()
+      setToast({ text: `Moved ${codes.length} ${codes.length === 1 ? 'bottle' : 'bottles'} to ${to || 'no location'}`, places: before, to })
     } catch (err) {
       setError(err.message)
     }
     setMoving(false)
+  }
+  async function undoMove() {
+    const t = toast
+    setToast(null)
+    try {
+      await restoreLocations(t.places, t.to)
+      setLocal(t.places)
+      reloadEvents()
+    } catch (err) {
+      setError(err.message)
+    }
   }
   const [filters, setFilters] = useState({})
   const [sort, setSort] = useState('name')
@@ -506,6 +543,14 @@ export default function Cellar() {
                 </select>
               </Chip>
             ))}
+            {member && (
+              <button
+                onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+                className={`shrink-0 rounded-full border px-3 py-1.5 text-sm md:hidden ${selecting ? 'border-wine bg-wine text-card' : 'border-line bg-card text-muted'}`}
+              >
+                Select
+              </button>
+            )}
           </div>
           </div>
           {filtering && bottles && (
@@ -530,24 +575,44 @@ export default function Cellar() {
               {total ? 'Nothing matches.' : 'The cellar is empty. Tap Scan a bottle to add one.'}
             </p>
           )}
-          {groups.length > 0 && member && (
-            <div className="flex items-center justify-between text-sm">
-              {selecting ? (
-                <button
-                  className="text-muted underline underline-offset-4"
-                  onClick={() => setSelected(selected.size === shown.length ? new Set() : new Set(shown.map((b) => b.code)))}
-                >
-                  {selected.size === shown.length ? 'Select none' : `Select all ${shown.length}`}
-                </button>
-              ) : (
-                <span className="text-muted">Tap Select to move bottles</span>
-              )}
-              <button
-                className={`rounded-full px-3 py-1 font-semibold ${selecting ? 'bg-wine text-card' : 'border border-line'}`}
-                onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
-              >
-                {selecting ? 'Done' : 'Select'}
+          {member && (selecting || selected.size > 0) && (
+            <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-card/95 px-3 py-2 text-sm shadow-md backdrop-blur">
+              <button onClick={stopSelecting} aria-label="Stop selecting" className="rounded-full p-1 text-muted hover:bg-sand">
+                <CloseIcon className="h-4 w-4" />
               </button>
+              <span className="font-semibold">{selected.size ? `${selected.size} selected` : 'Tap bottles to select'}</span>
+              <button
+                className="text-muted underline-offset-4 hover:underline"
+                onClick={() => setSelected(selected.size === shown.length ? new Set() : new Set(shown.map((b) => b.code)))}
+              >
+                {selected.size === shown.length ? 'Select none' : `Select all ${shown.length}`}
+              </button>
+              <label className={`relative ml-auto flex items-center gap-1 rounded-full px-3 py-1.5 font-semibold ${selected.size ? 'bg-wine text-card' : 'bg-sand text-muted'}`}>
+                {moving ? 'Moving…' : 'Move to'} <span aria-hidden className="text-xs">▾</span>
+                <select
+                  aria-label="Move selected bottles to"
+                  className="absolute inset-0 opacity-0"
+                  disabled={!selected.size || moving}
+                  value=""
+                  onChange={(e) => {
+                    let v = e.target.value
+                    if (v === '__new__') v = window.prompt('Name of the new location') || ''
+                    if (v === '__new__' || (e.target.value === '__new__' && !v.trim())) return
+                    move(v === '__none__' ? '' : v)
+                  }}
+                >
+                  <option value="" disabled>
+                    Move to…
+                  </option>
+                  {places.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                  <option value="__none__">No location</option>
+                  <option value="__new__">New location…</option>
+                </select>
+              </label>
             </div>
           )}
           {groups.length > 0 && (
@@ -555,15 +620,18 @@ export default function Cellar() {
               groups={groups}
               open={open}
               setOpen={setOpen}
-              selecting={selecting}
+              selectable={!!member}
               selected={selected}
               onSelect={toggle}
+              onSelectAll={() => setSelected(selected.size === shown.length ? new Set() : new Set(shown.map((b) => b.code)))}
+              allSelected={shown.length > 0 && selected.size === shown.length}
+              someSelected={selected.size > 0}
               sort={sort}
               setSort={setSort}
             />
           )}
           {groups.length > 0 && (
-            <ul className={`divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card md:hidden ${selecting ? 'mb-56' : ''}`}>
+            <ul className={`divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card md:hidden`}>
               {groups.map((g) => (
                 <WineRow
                   key={g.wine?.id}
@@ -577,21 +645,13 @@ export default function Cellar() {
               ))}
             </ul>
           )}
-          {selecting && (
-            <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper/95 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur">
-              <div className="mx-auto flex max-w-xl flex-col gap-3 md:max-w-6xl md:flex-row md:items-end md:px-3">
-                <div className="md:w-80">
-                  <LocationPicker value={moveTo} onChange={setMoveTo} label={`Move ${selected.size} selected to`} remember={false} />
-                </div>
-                <div className="md:w-96">
-                <Button onClick={move} disabled={!selected.size || moving}>
-                  {moving
-                    ? 'Moving…'
-                    : selected.size
-                      ? `Move ${selected.size} ${selected.size === 1 ? 'bottle' : 'bottles'} to ${moveTo || 'no location'}`
-                      : 'Tick the bottles to move'}
-                </Button>
-                </div>
+          {toast && (
+            <div className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4">
+              <div className="flex items-center gap-4 rounded-full bg-ink px-5 py-3 text-sm text-card shadow-lg">
+                <span>{toast.text}</span>
+                <button className="font-semibold underline underline-offset-4" onClick={undoMove}>
+                  Undo
+                </button>
               </div>
             </div>
           )}
@@ -609,6 +669,7 @@ export default function Cellar() {
                   No. {e.code}
                 </a>{' '}
                 <span className="text-muted">{wineTitle(bottleByCode.get(e.code)?.wine)}</span>
+                {e.detail && <span className="text-ink"> {e.detail}</span>}
                 <span className="text-muted">{byLine(e, bottleByCode.get(e.code))}</span>
               </span>
               <span className="shrink-0 text-muted">{formatDate(e.at)}</span>

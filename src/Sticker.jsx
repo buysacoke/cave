@@ -223,7 +223,7 @@ function BottleEditor({ bottle, onClose, onSaved }) {
     try {
       const wineId = (await fn()) || wine.id
       if ((form.est_value || '').trim() !== startValue) await setValueByHand(wineId, form.est_value)
-      if (inCellar && (location || '') !== (bottle.location || '')) await setBottleLocation(bottle.code, location)
+      if (inCellar && (location || '') !== (bottle.location || '')) await setBottleLocation(bottle.code, location, bottle.location)
       onSaved()
     } catch (err) {
       setError(err.message)

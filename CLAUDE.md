@@ -65,7 +65,8 @@ create table bottles (
 create table events (
   id bigint generated always as identity primary key,
   code text not null,
-  kind text not null,  -- added | opened | undo_open | edited | removed
+  kind text not null,  -- added | opened | undo_open | edited | removed | moved
+  detail text,         -- for moved: 'from Wine cave to Wine fridge' (history-moves.sql)
   who text,
   at timestamptz default now()
 );
@@ -136,7 +137,8 @@ Opening must be idempotent: update only where `status = 'in_cellar'`, so a doubl
 - Responsive: phones get a list; on wider screens (md and up) the page widens to max-w-6xl, the Scan button joins the top row, filter chips wrap beside the search box, and wines show as a table (photo, wine, vintage, varietal, region, location, bottles, value, added) with sortable headings. Sticker and scan pages stay phone width.
 - Bottles in the cellar grouped by wine, one compact row each with a label thumbnail (lazy loaded), vintage, varietal, region and value.
 - A row with one bottle links straight to that bottle. A row with several shows "N bottles" and expands to list them, each linking to its bottle.
-- "Select" turns on checkboxes (per wine row, and per bottle for wines with several), with "Select all N" for what the filters show. A bar at the bottom moves the ticked bottles to one location (`LocationPicker`), writing an `edited` event per bottle.
+- Selecting bottles: on computers the table always has a checkbox column (header box selects all shown); on phones a "Select" chip at the end of the filter row turns on checkboxes. Once anything is ticked a slim bar sticks to the top: ✕, "N selected", "Select all N", and "Move to ▾" (known locations, No location, New location…). Picking a location moves them at once and shows "Moved N bottles to X. Undo" for 10 seconds; Undo puts each back where it was.
+- Moves are logged as `moved` events with `detail` "from X to Y" (`supabase/history-moves.sql`), also from the edit screen's location field, and History shows them.
 - Search box plus filter chips (native pickers): Winery, Varietal, Region, Country, Vintage (NV included), Location (No location listed first when any bottle lacks one), with bottle counts; and Sort (A to Z, oldest first, most valuable, recently added). "Showing X of Y bottles" and Clear when filtering.
 - A "History" tab listing recent events.
 - Account at the top right of every page (`AccountMenu` in the header): signed out, a person icon and "Log in" (opens a sign-in pop-up); signed in, the person icon and name, opening a menu with Settings (admin and managers) and Sign out. Settings opens the "Authorized users" pop-up: everyone with their role (admin, manager = `owner`, guest), Remove, and "Add user" (name, email, Submit; always a guest). Bottle and scan pages end with "Back to cellar". Loading shows a spinner.

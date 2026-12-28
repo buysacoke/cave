@@ -64,7 +64,7 @@ export function SignIn({ reason, onCancel, bare }) {
             })
           }}
         >
-          <p className="text-sm text-muted">We'll email you a 6-digit code.</p>
+          <p className="text-sm text-muted">We'll email you a sign-in code.</p>
           <input className={input} type="email" autoComplete="email" inputMode="email" placeholder="Your email" value={email} onChange={(e) => setEmail(e.target.value)} />
           <Button disabled={busy || !email.trim()}>{busy ? 'Sending…' : 'Email me a code'}</Button>
         </form>
@@ -83,8 +83,8 @@ export function SignIn({ reason, onCancel, bare }) {
             className={`${input} text-center text-2xl tracking-[0.4em]`}
             autoComplete="one-time-code"
             inputMode="numeric"
-            maxLength={8}
-            placeholder="000000"
+            maxLength={10}
+            placeholder="Code"
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
             autoFocus

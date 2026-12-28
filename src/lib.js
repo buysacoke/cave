@@ -421,9 +421,10 @@ export async function splitBottle(wine, fields, code) {
   return data
 }
 
-export async function setBottleLocation(code, location) {
+export async function setBottleLocation(code, location, from) {
   const { error } = await supabase.from('bottles').update({ location: location?.trim() || null }).eq('code', code)
   if (error) throw new Error(friendlyError(error.message))
+  await logMoves([{ code, from, to: location }])
 }
 
 // If the photo shows a Cave sticker's QR code, return its bottle number. Runs on the phone, no Claude call.
@@ -451,13 +452,37 @@ export async function stickerCodeInPhoto(file) {
   return null
 }
 
-// Move several bottles to one location at once, with one 'edited' event per bottle.
-export async function moveBottlesTo(codes, location) {
-  if (!codes.length) return
-  const { error } = await supabase.from('bottles').update({ location: location?.trim() || null }).in('code', codes)
-  if (error) throw new Error(friendlyError(error.message))
+// Record moves between locations in the history: [{ code, from, to }].
+const placeName = (l) => (l && l.trim()) || 'no location'
+async function logMoves(moves) {
   const who = phoneUser() || null
-  await supabase.from('events').insert(codes.map((code) => ({ code, kind: 'edited', who })))
+  const rows = moves.map((m) => ({ code: m.code, kind: 'moved', who, detail: `from ${placeName(m.from)} to ${placeName(m.to)}` }))
+  const { error } = await supabase.from('events').insert(rows)
+  // Before history-moves.sql has been run, fall back to plain "edited" entries.
+  if (error) await supabase.from('events').insert(moves.map((m) => ({ code: m.code, kind: 'edited', who })))
+}
+
+// Move bottles to one location. `from` maps each code to where it was, for the history and for Undo.
+export async function moveBottlesTo(codes, location, from = {}) {
+  if (!codes.length) return
+  const to = location?.trim() || null
+  const { error } = await supabase.from('bottles').update({ location: to }).in('code', codes)
+  if (error) throw new Error(friendlyError(error.message))
+  await logMoves(codes.filter((c) => (from[c] || null) !== to).map((code) => ({ code, from: from[code], to })))
+}
+
+// Put bottles back where they were before a move (Undo): `places` maps code to its old location.
+export async function restoreLocations(places, movedTo) {
+  const groups = new Map()
+  for (const [code, loc] of Object.entries(places)) {
+    const key = loc || ''
+    groups.set(key, [...(groups.get(key) || []), code])
+  }
+  for (const [loc, codes] of groups) {
+    const { error } = await supabase.from('bottles').update({ location: loc || null }).in('code', codes)
+    if (error) throw new Error(friendlyError(error.message))
+  }
+  await logMoves(Object.entries(places).map(([code, loc]) => ({ code, from: movedTo, to: loc })))
 }
 
 // ---- Sign-in: email and a 6-digit code, only for emails on the list ----
