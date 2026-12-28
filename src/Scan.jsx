@@ -251,7 +251,7 @@ function MatchView({ wine, bottles, shot, location, setLocation, onOpened, onAdd
           )}
           <Field label="Who's opening it?" value={who} onChange={setWho} placeholder="Name" />
           <p className="-mt-2 text-xs text-muted">
-            Only notes who drank it. {phoneUser() ? `It's still recorded as done on ${phoneUser()}'s phone.` : ''}
+            Only notes who drank it. {phoneUser() ? `It's still recorded as done on ${phoneUser()}'s device.` : ''}
           </p>
           <Button disabled={busy} onClick={() => run(async () => { await openBottle(code, who); onOpened(code) })}>
             {busy ? 'Saving…' : 'Yes, open it'}

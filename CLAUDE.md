@@ -72,7 +72,7 @@ create table events (
 
 Every change to a bottle writes an `events` row. That table is the audit trail.
 
-- `events.who` is always the phone's owner: asked once per phone ("Whose phone is this?": Austin, Alison, or someone else), kept in localStorage `cave-phone-user`, and shown at the bottom of every page with a Change link. `bottles.opened_by` is separate: whoever drank it, which can be someone else. History shows "opened by Winston, recorded by Austin" when they differ.
+- `events.who` is always the phone's owner: asked once per device ("Whose phone or computer is this?": Austin, Alison, or someone else), kept in localStorage `cave-phone-user`, and shown at the bottom of every page with a Change link. `bottles.opened_by` is separate: whoever drank it, which can be someone else. History shows "opened by Winston, recorded by Austin" when they differ.
 
 - Before creating a wine, the app checks for an existing wine with the same producer, wine and vintage (ignoring case) and offers to add the bottle to it instead.
 - `cave_remove_bottle(code)` deletes a bottle added by mistake, only within 24 hours of adding it, logs a `removed` event, and deletes the wine if nothing else uses it.
@@ -123,6 +123,7 @@ Opening must be idempotent: update only where `status = 'in_cellar'`, so a doubl
 
 ### Cellar view (no `?b=`)
 
+- Responsive: phones get a list; on wider screens (md and up) the page widens to max-w-6xl, the Scan button joins the top row, filter chips wrap beside the search box, and wines show as a table (photo, wine, vintage, varietal, region, location, bottles, value, added) with sortable headings. Sticker and scan pages stay phone width.
 - Bottles in the cellar grouped by wine, one compact row each with a label thumbnail (lazy loaded), vintage, varietal, region and value.
 - A row with one bottle links straight to that bottle. A row with several shows "N bottles" and expands to list them, each linking to its bottle.
 - "Select" turns on checkboxes (per wine row, and per bottle for wines with several), with "Select all N" for what the filters show. A bar at the bottom moves the ticked bottles to one location (`LocationPicker`), writing an `edited` event per bottle.

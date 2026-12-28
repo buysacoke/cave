@@ -91,7 +91,7 @@ function InCellar({ bottle, onChanged }) {
           <p className="text-sm text-muted">This takes it out of the cellar inventory. You can undo it.</p>
           <Field label="Who's opening it?" value={who} onChange={setWho} placeholder="Name" />
           <p className="-mt-2 text-xs text-muted">
-            Only notes who drank it. {phoneUser() ? `It's still recorded as done on ${phoneUser()}'s phone.` : ''}
+            Only notes who drank it. {phoneUser() ? `It's still recorded as done on ${phoneUser()}'s device.` : ''}
           </p>
           <Button onClick={open} disabled={busy}>
             {busy ? 'Saving…' : 'Yes, open it'}

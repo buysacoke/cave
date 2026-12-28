@@ -39,12 +39,123 @@ function Chip({ label, value, active, children }) {
   )
 }
 
-function Thumb({ wine }) {
+function Thumb({ wine, size = 'h-16 w-12' }) {
   const src = photoUrl(wine?.label_photo_path)
   return src ? (
-    <img src={src} alt="" loading="lazy" decoding="async" className="h-16 w-12 shrink-0 rounded-lg bg-sand object-cover" />
+    <img src={src} alt="" loading="lazy" decoding="async" className={`${size} block shrink-0 rounded-lg bg-sand object-cover`} />
   ) : (
-    <span className="h-16 w-12 shrink-0 rounded-lg bg-sand" />
+    <span className={`${size} block shrink-0 rounded-lg bg-sand`} />
+  )
+}
+
+// Wide screens: one table row per wine, sortable by clicking a column heading.
+function CellarTable({ groups, open, setOpen, selecting, selected, onSelect, sort, setSort }) {
+  const head = (label, key, cls = '') => (
+    <th className={`px-3 py-2 text-left font-semibold ${cls}`}>
+      {key ? (
+        <button className={`inline-flex items-center gap-1 tracking-wide uppercase ${sort === key ? 'text-ink' : ''}`} onClick={() => setSort(key)}>
+          {label}
+          {sort === key && <span aria-hidden>▾</span>}
+        </button>
+      ) : (
+        label
+      )}
+    </th>
+  )
+  const go = (code) => (window.location.href = stickerUrl(code))
+  return (
+    <div className={`hidden overflow-hidden rounded-2xl border border-line bg-card md:block ${selecting ? 'mb-32' : ''}`}>
+      <table className="w-full text-sm">
+        <thead className="border-b border-line bg-sand/50 text-xs tracking-wide text-muted uppercase">
+          <tr>
+            {selecting && <th className="w-10" />}
+            <th className="w-14" />
+            {head('Wine', 'name')}
+            {head('Vintage', 'vintage')}
+            {head('Varietal')}
+            {head('Region')}
+            {head('Location')}
+            {head('Bottles', null, 'text-right')}
+            {head('Value', 'value', 'text-right')}
+            {head('Added', 'added', 'text-right')}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {groups.map(({ wine, bottles }) => {
+            const codes = bottles.map((b) => b.code)
+            const picked = codes.filter((c) => selected.has(c)).length
+            const single = bottles.length === 1
+            const isOpen = selecting ? !single : open === wine?.id
+            const locations = [...new Set(bottles.map((b) => b.location || ''))]
+            const latest = bottles.reduce((a, b) => (a.added_at > b.added_at ? a : b)).added_at
+            const onRow = () => (selecting ? onSelect(codes) : single ? go(codes[0]) : setOpen(isOpen ? null : wine?.id))
+            return [
+              <tr key={wine?.id} onClick={onRow} className="cursor-pointer hover:bg-sand/40">
+                {selecting && (
+                  <td className="px-3">
+                    <Check on={picked === codes.length} some={picked > 0} />
+                  </td>
+                )}
+                <td className="py-2 pl-3">
+                  <Thumb wine={wine} size="h-12 w-9" />
+                </td>
+                <td className="px-3 py-2">
+                  <span className="font-serif text-lg leading-tight">{wineTitle(wine)}</span>
+                </td>
+                <td className="px-3 whitespace-nowrap">{wine?.vintage || 'NV'}</td>
+                <td className="px-3 text-muted">{wine?.varietal}</td>
+                <td className="px-3 text-muted">{[wine?.region, wine?.country].filter(Boolean).join(', ')}</td>
+                <td className="px-3 whitespace-nowrap text-muted">
+                  {locations.map((l) => l || <em key="none">No location</em>).reduce((acc, l, i) => (i ? [...acc, ', ', l] : [l]), [])}
+                </td>
+                <td className="px-3 text-right whitespace-nowrap">
+                  {single ? (
+                    1
+                  ) : (
+                    <span className="rounded-full bg-sand px-2 py-0.5 text-xs font-semibold">
+                      {selecting ? `${picked}/${codes.length}` : `${codes.length} ${isOpen ? '▴' : '▾'}`}
+                    </span>
+                  )}
+                </td>
+                <td className="px-3 text-right whitespace-nowrap">
+                  {wine?.est_value != null && (
+                    <>
+                      {wine.est_value_source === 'claude' ? '~' : ''}
+                      {formatMoney(wine.est_value)}
+                      {!single && <span className="block text-xs text-muted">{formatMoney(wine.est_value * codes.length)} total</span>}
+                    </>
+                  )}
+                </td>
+                <td className="px-3 pr-4 text-right whitespace-nowrap text-muted">{formatDate(latest)}</td>
+              </tr>,
+              ...(isOpen
+                ? bottles.map((b) => (
+                    <tr
+                      key={b.code}
+                      onClick={() => (selecting ? onSelect([b.code]) : go(b.code))}
+                      className="cursor-pointer bg-paper/60 hover:bg-sand/40"
+                    >
+                      {selecting && (
+                        <td className="px-3">
+                          <Check on={selected.has(b.code)} />
+                        </td>
+                      )}
+                      <td />
+                      <td className="px-3 py-1.5" colSpan={4}>
+                        <span className="font-semibold text-wine">No. {b.code}</span>
+                        {!hasSticker(b.code) && <span className="text-muted"> (no sticker)</span>}
+                      </td>
+                      <td className="px-3 whitespace-nowrap text-muted">{b.location || <em>No location</em>}</td>
+                      <td colSpan={2} />
+                      <td className="px-3 pr-4 text-right text-muted">{formatDate(b.added_at)}</td>
+                    </tr>
+                  ))
+                : []),
+            ]
+          })}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
@@ -315,6 +426,7 @@ export default function Cellar() {
             </p>
           )}
         </div>
+        <div className="flex items-center gap-2">
         <form onSubmit={goToSticker} className="flex items-center gap-2">
           <input
             value={jump}
@@ -326,16 +438,23 @@ export default function Cellar() {
           />
           <button className="rounded-xl border border-line px-3 py-2 text-sm font-semibold">Go</button>
         </form>
+        <a
+          href={`${import.meta.env.BASE_URL}?scan=1`}
+          className="hidden min-h-11 items-center rounded-xl bg-wine px-6 font-semibold text-card md:flex"
+        >
+          Scan a bottle
+        </a>
+        </div>
       </div>
 
       <a
         href={`${import.meta.env.BASE_URL}?scan=1`}
-        className="flex min-h-12 items-center justify-center rounded-2xl bg-wine px-5 text-lg font-semibold text-card"
+        className="flex min-h-12 items-center justify-center rounded-2xl bg-wine px-5 text-lg font-semibold text-card md:hidden"
       >
         Scan a bottle
       </a>
 
-      <div className="grid grid-cols-2 gap-2 rounded-full bg-sand p-1 text-sm font-medium">
+      <div className="grid grid-cols-2 gap-2 rounded-full bg-sand p-1 text-sm font-medium md:max-w-sm">
         {[
           ['cellar', 'Cellar'],
           ['history', 'History'],
@@ -354,15 +473,16 @@ export default function Cellar() {
 
       {tab === 'cellar' && (
         <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search producer, wine, grape, vintage"
             aria-label="Search"
-            className="w-full rounded-xl border border-line bg-card px-3 py-2.5 outline-none focus:border-wine"
+            className="w-full rounded-xl border border-line bg-card px-3 py-2.5 outline-none focus:border-wine lg:w-80 lg:shrink-0"
           />
-          <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
+          <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             <Chip label="Sort" value={SORTS.find((x) => x[0] === sort)[1]} active={sort !== 'name'}>
               <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
                 {SORTS.map(([v, l]) => (
@@ -384,6 +504,7 @@ export default function Cellar() {
                 </select>
               </Chip>
             ))}
+          </div>
           </div>
           {filtering && bottles && (
             <p className="-mt-1 flex justify-between text-sm text-muted">
@@ -428,7 +549,19 @@ export default function Cellar() {
             </div>
           )}
           {groups.length > 0 && (
-            <ul className={`divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card ${selecting ? 'mb-56' : ''}`}>
+            <CellarTable
+              groups={groups}
+              open={open}
+              setOpen={setOpen}
+              selecting={selecting}
+              selected={selected}
+              onSelect={toggle}
+              sort={sort}
+              setSort={setSort}
+            />
+          )}
+          {groups.length > 0 && (
+            <ul className={`divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card md:hidden ${selecting ? 'mb-56' : ''}`}>
               {groups.map((g) => (
                 <WineRow
                   key={g.wine?.id}
@@ -444,8 +577,11 @@ export default function Cellar() {
           )}
           {selecting && (
             <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper/95 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur">
-              <div className="mx-auto flex max-w-xl flex-col gap-3">
-                <LocationPicker value={moveTo} onChange={setMoveTo} label={`Move ${selected.size} selected to`} remember={false} />
+              <div className="mx-auto flex max-w-xl flex-col gap-3 md:max-w-6xl md:flex-row md:items-end md:px-3">
+                <div className="md:w-80">
+                  <LocationPicker value={moveTo} onChange={setMoveTo} label={`Move ${selected.size} selected to`} remember={false} />
+                </div>
+                <div className="md:w-96">
                 <Button onClick={move} disabled={!selected.size || moving}>
                   {moving
                     ? 'Moving…'
@@ -453,6 +589,7 @@ export default function Cellar() {
                       ? `Move ${selected.size} ${selected.size === 1 ? 'bottle' : 'bottles'} to ${moveTo || 'no location'}`
                       : 'Tick the bottles to move'}
                 </Button>
+                </div>
               </div>
             </div>
           )}

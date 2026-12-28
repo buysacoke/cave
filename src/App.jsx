@@ -13,7 +13,7 @@ export default function App() {
   const scan = params.get('scan')
   const place = scan && scan !== '1' ? LOCATIONS[scan] || scan : null
   return (
-    <div className="mx-auto min-h-dvh max-w-xl px-5 pt-6 pb-16">
+    <div className={`mx-auto min-h-dvh px-5 pt-6 pb-16 ${code || scan !== null ? 'max-w-xl' : 'max-w-6xl md:px-8'}`}>
       {!owner && <PhoneOwner name={owner} onChange={setOwner} />}
       {code ? <Sticker key={owner} code={code} /> : scan !== null ? <Scan location={place} /> : <Cellar />}
       {owner && <PhoneOwner key={owner} name={owner} onChange={setOwner} />}

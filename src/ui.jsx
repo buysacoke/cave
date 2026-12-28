@@ -270,7 +270,7 @@ export function PhoneOwner({ name, onChange }) {
   if (!editing && name) {
     return (
       <p className="mt-10 text-center text-xs text-muted">
-        This is {name}'s phone. Everything done here is recorded under {name}.{' '}
+        This is {name}'s device. Everything done here is recorded under {name}.{' '}
         <button className="underline underline-offset-4" onClick={() => setEditing(true)}>
           Change
         </button>
@@ -279,9 +279,9 @@ export function PhoneOwner({ name, onChange }) {
   }
   return (
     <div className="mb-6 flex flex-col gap-3 rounded-2xl border-2 border-wine/40 bg-card p-5">
-      <p className="font-serif text-2xl leading-tight">Whose phone is this?</p>
+      <p className="font-serif text-2xl leading-tight">Whose phone or computer is this?</p>
       <p className="text-sm text-muted">
-        Cave puts this name on everything done from this phone. Set it once. It's about the phone, not about who is
+        Cave puts this name on everything done from this device. Set it once. It's about the device, not about who is
         drinking.
       </p>
       <div className="grid grid-cols-2 gap-2">
