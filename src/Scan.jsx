@@ -14,6 +14,7 @@ import {
   findExistingWine,
   removeBottle,
   rememberedLocation,
+  stickerCodeInPhoto,
 } from './lib.js'
 import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, DuplicateNotice, LocationPicker, EMPTY_WINE } from './ui.jsx'
 
@@ -57,6 +58,12 @@ export default function Scan({ location: placeLocation }) {
     reset()
     setStep('reading')
     try {
+      setStatus('Looking at the photo…')
+      const code = await stickerCodeInPhoto(file)
+      if (code) {
+        window.location.href = stickerUrl(code)
+        return
+      }
       const r = await readLabel(file, { mode: 'match', tag: 'scan', onStatus: setStatus })
       setShot(r)
       setForm(r.fields)
@@ -89,19 +96,36 @@ export default function Scan({ location: placeLocation }) {
       {(step === 'start' || step === 'reading') && (
         <div className="flex flex-col gap-4">
           <div>
-            <p className="font-serif text-3xl leading-tight">Taking or adding a bottle?</p>
-            <p className="text-muted">Take a photo of the label and Cave will find it.</p>
+            <p className="font-serif text-3xl leading-tight">Take a photo of the bottle</p>
+            <p className="mt-1 text-muted">
+              Taking a bottle out or putting one in, it starts the same way. Cave looks the bottle up first, then asks
+              what you're doing.
+            </p>
           </div>
           <PhotoPicker
-            prompt="Take a photo of the label"
-            hint="Front label, as straight on as you can"
+            prompt="Take a photo"
+            hint="Of the front label, or of the Cave sticker"
             onFile={onFile}
             disabled={step === 'reading'}
           />
           {status && <p className="text-center text-muted">{status}</p>}
-          <p className="text-sm text-muted">
-            Bottle has a numbered Cave sticker? Scan the sticker with your camera instead, it's faster.
-          </p>
+          <ol className="flex flex-col gap-2 text-sm text-muted">
+            {[
+              'Photograph the front label. If the bottle has a numbered Cave sticker, a photo of the sticker works too.',
+              'Cave finds the wine in the cellar, or tells you it is a new one.',
+              <>
+                Then choose: <span className="font-semibold text-ink">opening it</span>, or{' '}
+                <span className="font-semibold text-ink">adding it</span> to the cellar.
+              </>,
+            ].map((t, i) => (
+              <li key={i} className="flex gap-3">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line text-xs font-semibold">
+                  {i + 1}
+                </span>
+                <span className="pt-0.5">{t}</span>
+              </li>
+            ))}
+          </ol>
         </div>
       )}
 

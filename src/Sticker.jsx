@@ -18,6 +18,13 @@ import {
   setValueByHand,
   rememberedLocation,
   replacePhoto,
+  fieldsFrom,
+  changesIdentity,
+  otherBottlesOf,
+  updateWineDetails,
+  moveBottles,
+  splitBottle,
+  setBottleLocation,
 } from './lib.js'
 import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, LocationPicker, EMPTY_WINE } from './ui.jsx'
 
@@ -92,10 +99,152 @@ function InCellar({ bottle, onChanged }) {
         </div>
       )}
       <div className="flex flex-col items-center gap-3">
+        <DetailsEditor bottle={bottle} onSaved={onChanged} />
         <PhotoReplacer wine={bottle.wine} onSaved={onChanged} />
         <ValueEditor wine={bottle.wine} onSaved={onChanged} />
         <RemoveLink bottle={bottle} onRemoved={onChanged} />
       </div>
+      {error && <ErrorNote message={error} />}
+    </div>
+  )
+}
+
+// Fix the producer, wine, vintage and so on after a bottle was saved (for example a vintage that is
+// only on the back label), and the bottle's location.
+function DetailsEditor({ bottle, onSaved }) {
+  const wine = bottle.wine
+  const inCellar = bottle.status === 'in_cellar'
+  const [open, setOpen] = useState(false)
+  const [form, setForm] = useState(() => fieldsFrom(wine || {}))
+  const [location, setLocation] = useState(bottle.location || '')
+  const [others, setOthers] = useState(0)
+  const [step, setStep] = useState('edit') // edit | dupe | scope
+  const [existing, setExisting] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  if (!wine) return null
+
+  const start = () => {
+    setForm(fieldsFrom(wine))
+    setLocation(bottle.location || '')
+    setStep('edit')
+    setError(null)
+    setOpen(true)
+  }
+
+  async function run(fn) {
+    setBusy(true)
+    setError(null)
+    try {
+      await fn()
+      if (inCellar && (location || '') !== (bottle.location || '')) await setBottleLocation(bottle.code, location)
+      setOpen(false)
+      onSaved()
+    } catch (err) {
+      setError(err.message)
+    }
+    setBusy(false)
+  }
+
+  async function save() {
+    if (!form.producer?.trim() && !form.name?.trim()) return setError('Give it at least a producer or a wine name.')
+    if (form.vintage && !/^\d{4}$/.test(form.vintage.trim())) return setError('Vintage should be a year, like 2019, or empty for NV.')
+    const identity = changesIdentity(wine, form)
+    if (identity) {
+      setBusy(true)
+      let found, n
+      try {
+        ;[found, n] = await Promise.all([findExistingWine(form), otherBottlesOf(wine.id, bottle.code)])
+      } catch (err) {
+        setBusy(false)
+        return setError(err.message)
+      }
+      setBusy(false)
+      setOthers(n)
+      if (found && found.id !== wine.id) {
+        setExisting(found)
+        return setStep('dupe')
+      }
+      if (n > 0) return setStep('scope')
+    }
+    run(() => updateWineDetails(wine, form, bottle.code))
+  }
+
+  const keepSeparate = () => (others > 0 ? setStep('scope') : run(() => updateWineDetails(wine, form, bottle.code)))
+
+  if (!open) {
+    return (
+      <button className="text-sm text-muted underline underline-offset-4" onClick={start}>
+        Edit the details
+      </button>
+    )
+  }
+
+  const card = 'flex w-full flex-col gap-3 rounded-2xl border border-line bg-card p-5'
+  const cancel = (
+    <button className="text-sm text-muted underline underline-offset-4" onClick={() => (step === 'edit' ? setOpen(false) : setStep('edit'))}>
+      {step === 'edit' ? 'Cancel' : 'Back'}
+    </button>
+  )
+  const newTitle = `${wineTitle(form)} ${form.vintage || 'NV'}`
+
+  if (step === 'dupe') {
+    return (
+      <div className={card}>
+        <p className="font-serif text-2xl leading-tight">You already have this wine</p>
+        <p className="text-muted">
+          {wineTitle(existing)} {existing.vintage || 'NV'} is already in Cave
+          {existing.inCellar ? `, with ${existing.inCellar} in the cellar` : ''}. Move this bottle there?
+        </p>
+        <Button disabled={busy} onClick={() => run(() => moveBottles({ code: bottle.code, toWineId: existing.id }))}>
+          Move this bottle there
+        </Button>
+        {others > 0 && (
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() => run(() => moveBottles({ code: bottle.code, fromWineId: wine.id, toWineId: existing.id, all: true }))}
+          >
+            Move all {others + 1} bottles of this wine there
+          </Button>
+        )}
+        <Button variant="ghost" disabled={busy} onClick={keepSeparate}>
+          It's a different wine, keep it separate
+        </Button>
+        {cancel}
+        {error && <ErrorNote message={error} />}
+      </div>
+    )
+  }
+
+  if (step === 'scope') {
+    return (
+      <div className={card}>
+        <p className="font-serif text-2xl leading-tight">Just this bottle, or all of them?</p>
+        <p className="text-muted">
+          {others === 1 ? 'One other bottle shares' : `${others} other bottles share`} these details. Should they all become {newTitle}?
+        </p>
+        <Button disabled={busy} onClick={() => run(() => splitBottle(wine, form, bottle.code))}>
+          Just this bottle (No. {bottle.code})
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={() => run(() => updateWineDetails(wine, form, bottle.code))}>
+          All {others + 1} bottles
+        </Button>
+        {cancel}
+        {error && <ErrorNote message={error} />}
+      </div>
+    )
+  }
+
+  return (
+    <div className={card}>
+      <WineFields form={form} setForm={setForm} withValue={false} />
+      <p className="text-xs text-muted">If the vintage isn't on the front label, it's often on the back. Leave it empty for NV.</p>
+      {inCellar && <LocationPicker value={location} onChange={setLocation} />}
+      <Button onClick={save} disabled={busy}>
+        {busy ? 'Saving…' : 'Save changes'}
+      </Button>
+      {cancel}
       {error && <ErrorNote message={error} />}
     </div>
   )
@@ -244,6 +393,9 @@ function Opened({ bottle, onChanged }) {
       <Button variant="ghost" onClick={undo} disabled={busy}>
         {busy ? 'Undoing…' : 'Undo, put it back in the cellar'}
       </Button>
+      <div className="flex flex-col items-center">
+        <DetailsEditor bottle={bottle} onSaved={onChanged} />
+      </div>
       {error && <ErrorNote message={error} />}
     </div>
   )

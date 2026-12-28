@@ -97,17 +97,17 @@ export function DuplicateNotice({ wine, busy, onAddBottle, onAddAnyway }) {
   )
 }
 
-export function WineFields({ form, setForm }) {
+export function WineFields({ form, setForm, withValue = true }) {
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }))
   return (
     <div className="grid grid-cols-2 gap-3">
       <Field label="Producer" value={form.producer} onChange={set('producer')} wide />
       <Field label="Wine" value={form.name} onChange={set('name')} wide />
-      <Field label="Vintage" value={form.vintage} onChange={set('vintage')} inputMode="numeric" />
+      <Field label="Vintage" value={form.vintage} onChange={set('vintage')} inputMode="numeric" placeholder="NV" />
       <Field label="Varietal" value={form.varietal} onChange={set('varietal')} />
       <Field label="Region" value={form.region} onChange={set('region')} />
       <Field label="Country" value={form.country} onChange={set('country')} />
-      <Field label="Est. value ($)" value={form.est_value} onChange={set('est_value')} inputMode="decimal" />
+      {withValue && <Field label="Est. value ($)" value={form.est_value} onChange={set('est_value')} inputMode="decimal" />}
       <Field label="Notes" value={form.notes} onChange={set('notes')} multiline wide />
     </div>
   )
@@ -173,7 +173,7 @@ export function ValueLine({ wine }) {
   return (
     <div className="text-sm text-muted">
       {wine.est_value != null && <p>Estimated value {formatMoney(wine.est_value)} a bottle</p>}
-      {src === 'claude' && <p className="text-xs">Rough guess for now. It gets checked online shortly.</p>}
+      {src === 'claude' && <p className="text-xs">Rough guess from the label. Not checked online yet.</p>}
       {src === 'manual' && <p className="text-xs">Set by hand.</p>}
       {src === 'web' && wine.est_value_note && <p className="text-xs">{wine.est_value_note}</p>}
       {src === 'web' && wine.est_value_sources?.length > 0 && (

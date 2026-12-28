@@ -343,3 +343,109 @@ export async function replacePhoto(wine, file, onStatus) {
   if (error) throw new Error(friendlyError(error.message))
   return r.photoPath
 }
+
+// ---- Editing a bottle's details ----
+
+const IDENTITY = ['producer', 'name', 'vintage']
+const DETAIL_KEYS = ['producer', 'name', 'vintage', 'varietal', 'region', 'country', 'notes']
+
+const cleanDetails = (fields) => {
+  const out = {}
+  for (const k of DETAIL_KEYS) out[k] = (fields[k] ?? '').toString().trim() || null
+  out.vintage = out.vintage ? parseInt(out.vintage, 10) || null : null
+  return out
+}
+
+// Did the change make it a different wine (producer, wine or vintage)?
+export function changesIdentity(wine, fields) {
+  const next = cleanDetails(fields)
+  return IDENTITY.some((k) => String(next[k] ?? '').toLowerCase() !== String(wine[k] ?? '').toLowerCase())
+}
+
+// How many other bottles (in the cellar or opened) share this wine.
+export async function otherBottlesOf(wineId, code) {
+  const { count, error } = await supabase
+    .from('bottles')
+    .select('code', { count: 'exact', head: true })
+    .eq('wine_id', wineId)
+    .neq('code', code)
+  if (error) throw new Error(friendlyError(error.message))
+  return count || 0
+}
+
+// A price looked up for the old producer, wine or vintage no longer fits, unless it was typed in by hand.
+function valueAfterIdentityChange(wine) {
+  if (wine.est_value_source === 'manual') return {}
+  return {
+    est_value_source: wine.est_value != null ? 'claude' : null,
+    est_value_note: null,
+    est_value_sources: null,
+  }
+}
+
+// Change the wine itself, for every bottle of it.
+export async function updateWineDetails(wine, fields, code) {
+  const update = { ...cleanDetails(fields), ...(changesIdentity(wine, fields) ? valueAfterIdentityChange(wine) : {}) }
+  const { error } = await supabase.from('wines').update(update).eq('id', wine.id)
+  if (error) throw new Error(friendlyError(error.message))
+  await logEvent(code, 'edited', rememberedWho())
+}
+
+// Move bottles to another wine: just this one, or every bottle of the old wine.
+export async function moveBottles({ code, fromWineId, toWineId, all }) {
+  let q = supabase.from('bottles').update({ wine_id: toWineId })
+  q = all ? q.eq('wine_id', fromWineId) : q.eq('code', code)
+  const { error } = await q
+  if (error) throw new Error(friendlyError(error.message))
+  await logEvent(code, 'edited', rememberedWho())
+}
+
+// Give just this bottle its own wine with the new details, keeping the photo.
+export async function splitBottle(wine, fields, code) {
+  const { data, error } = await supabase
+    .from('wines')
+    .insert({
+      ...cleanDetails(fields),
+      label_photo_path: wine.label_photo_path,
+      est_value: wine.est_value,
+      est_value_at: wine.est_value_at,
+      ...(wine.est_value_source === 'manual'
+        ? { est_value_source: 'manual', est_value_note: wine.est_value_note }
+        : valueAfterIdentityChange(wine)),
+    })
+    .select()
+    .single()
+  if (error) throw new Error(friendlyError(error.message))
+  await moveBottles({ code, toWineId: data.id })
+  return data
+}
+
+export async function setBottleLocation(code, location) {
+  const { error } = await supabase.from('bottles').update({ location: location?.trim() || null }).eq('code', code)
+  if (error) throw new Error(friendlyError(error.message))
+}
+
+// If the photo shows a Cave sticker's QR code, return its bottle number. Runs on the phone, no Claude call.
+export async function stickerCodeInPhoto(file) {
+  try {
+    const { default: jsQR } = await import('jsqr')
+    const bitmap = await createImageBitmap(file)
+    for (const max of [1400, 2400]) {
+      const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height))
+      const w = Math.round(bitmap.width * scale)
+      const h = Math.round(bitmap.height * scale)
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      ctx.drawImage(bitmap, 0, 0, w, h)
+      const qr = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'attemptBoth' })
+      const m = qr?.data?.match(/[?&]b=(\d{1,4})\b/)
+      if (m) return normalizeCode(m[1])
+      if (scale === 1) break
+    }
+  } catch {
+    /* no QR, or the browser couldn't read the photo: fall back to reading the label */
+  }
+  return null
+}

@@ -4,7 +4,7 @@ import { Header, Field, ErrorNote } from './ui.jsx'
 
 const AUTO_LOOKUP = false
 
-const KIND_LABEL = { added: 'Added', opened: 'Opened', undo_open: 'Put back', edited: 'Sticker linked', removed: 'Removed' }
+const KIND_LABEL = { added: 'Added', opened: 'Opened', undo_open: 'Put back', edited: 'Edited', removed: 'Removed' }
 
 export default function Cellar() {
   const [tab, setTab] = useState('cellar')
