@@ -12,6 +12,10 @@ const FILTERS = [
   { key: 'vintage', label: 'Vintage', plural: 'vintages', get: (b) => b.wine?.vintage ?? 'NV' },
   { key: 'location', label: 'Location', plural: 'locations', get: (b) => b.location },
 ]
+// Filter value for bottles with no location. Shown first, so unplaced bottles are easy to spot.
+const NONE = '__none__'
+const optionLabel = (key, v) => (v === NONE ? (key === 'location' ? 'No location' : 'Not set') : v)
+
 const SORTS = [
   ['name', 'A to Z'],
   ['vintage', 'Oldest first'],
@@ -246,6 +250,8 @@ export default function Cellar() {
       out[f.key] = [...counts.values()].sort((a, b) =>
         f.key === 'vintage' ? Number(b.value) - Number(a.value) : a.value.localeCompare(b.value),
       )
+      const missing = f.key === 'location' ? inCellarBottles.filter((b) => !f.get(b)?.trim?.()).length : 0
+      if (missing) out[f.key].unshift({ value: NONE, n: missing })
     }
     return out
   }, [inCellarBottles])
@@ -256,7 +262,11 @@ export default function Cellar() {
       const w = b.wine || {}
       if (q && !`${w.producer} ${w.name} ${w.vintage ?? ''} ${w.varietal ?? ''} ${w.region ?? ''} ${w.country ?? ''} ${b.code}`.toLowerCase().includes(q))
         return false
-      return FILTERS.every((f) => !filters[f.key] || String(f.get(b) ?? '').trim().toLowerCase() === filters[f.key].toLowerCase())
+      return FILTERS.every((f) => {
+        const want = filters[f.key]
+        const have = String(f.get(b) ?? '').trim().toLowerCase()
+        return !want || (want === NONE ? !have : have === want.toLowerCase())
+      })
     })
   }, [inCellarBottles, query, filters])
 
@@ -363,12 +373,12 @@ export default function Cellar() {
               </select>
             </Chip>
             {FILTERS.filter((f) => options[f.key]?.length > 0).map((f) => (
-              <Chip key={f.key} label={f.label} value={filters[f.key]} active={!!filters[f.key]}>
+              <Chip key={f.key} label={f.label} value={optionLabel(f.key, filters[f.key])} active={!!filters[f.key]}>
                 <select value={filters[f.key] || ''} onChange={(e) => setFilter(f.key)(e.target.value)} aria-label={f.label}>
                   <option value="">All {f.plural}</option>
                   {options[f.key].map((o) => (
                     <option key={o.value} value={o.value}>
-                      {o.value} ({o.n})
+                      {optionLabel(f.key, o.value)} ({o.n})
                     </option>
                   ))}
                 </select>

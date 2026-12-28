@@ -126,7 +126,7 @@ Opening must be idempotent: update only where `status = 'in_cellar'`, so a doubl
 - Bottles in the cellar grouped by wine, one compact row each with a label thumbnail (lazy loaded), vintage, varietal, region and value.
 - A row with one bottle links straight to that bottle. A row with several shows "N bottles" and expands to list them, each linking to its bottle.
 - "Select" turns on checkboxes (per wine row, and per bottle for wines with several), with "Select all N" for what the filters show. A bar at the bottom moves the ticked bottles to one location (`LocationPicker`), writing an `edited` event per bottle.
-- Search box plus filter chips (native pickers): Winery, Varietal, Region, Country, Vintage (NV included), Location, with bottle counts; and Sort (A to Z, oldest first, most valuable, recently added). "Showing X of Y bottles" and Clear when filtering.
+- Search box plus filter chips (native pickers): Winery, Varietal, Region, Country, Vintage (NV included), Location (No location listed first when any bottle lacks one), with bottle counts; and Sort (A to Z, oldest first, most valuable, recently added). "Showing X of Y bottles" and Clear when filtering.
 - A "History" tab listing recent events.
 - A box to type a sticker number and jump to `?b={code}`.
 - A "Scan a bottle" button that opens the scan view.
