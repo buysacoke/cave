@@ -1,18 +1,23 @@
 import { createContext, useContext, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { AccountMenu } from './auth.jsx'
 import { photoUrl, winePhoto, stickerUrl, wineTitle, formatMoney, hasSticker, knownLocations, rememberLocation, LOCATIONS } from './lib.js'
 
 
 export function Header({ code }) {
   return (
-    <header className="flex items-baseline justify-between">
+    <header className="flex items-center justify-between gap-3">
       <a href={import.meta.env.BASE_URL} className="font-serif text-3xl text-wine">
         Cave
       </a>
-      {code && (
-        <span className="text-xs font-semibold tracking-[0.16em] text-muted">
-          {hasSticker(code) ? 'STICKER' : 'BOTTLE'} No. {code}
-        </span>
-      )}
+      <div className="flex items-center gap-4">
+        {code && (
+          <span className="text-xs font-semibold tracking-[0.16em] whitespace-nowrap text-muted">
+            {hasSticker(code) ? 'STICKER' : 'BOTTLE'} No. {code}
+          </span>
+        )}
+        <AccountMenu />
+      </div>
     </header>
   )
 }
@@ -77,6 +82,34 @@ export const GearIcon = ({ className }) =>
     className,
   )
 export const CloseIcon = ({ className }) => icon(<path d="M6 6l12 12M18 6L6 18" />, className)
+
+// A centred pop-up over a dimmed page. Closes with the ✕, the Escape key or a tap outside.
+export function Modal({ title, onClose, children }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = overflow
+    }
+  }, [onClose])
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-card shadow-2xl">
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <p className="font-serif text-2xl leading-tight">{title}</p>
+          <button onClick={onClose} aria-label="Close" className="-mr-1 rounded-full p-1.5 text-muted hover:bg-sand">
+            <CloseIcon />
+          </button>
+        </div>
+        <div className="overflow-y-auto p-5">{children}</div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
 
 export function Spinner({ className = 'py-24' }) {
   return (

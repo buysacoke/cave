@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { supabase, fetchMe, setCurrentMember, sendCode, checkCode, listMembers, addMember, removeMember, formatDate } from './lib.js'
-import { Button, ErrorNote, PersonIcon, GearIcon } from './ui.jsx'
+import { Button, ErrorNote, PersonIcon, GearIcon, Modal } from './ui.jsx'
 
 const AuthContext = createContext({ member: null, ready: false })
 export const useAuth = () => useContext(AuthContext)
@@ -32,7 +32,7 @@ export function AuthProvider({ children }) {
 const input = 'w-full rounded-xl border border-line bg-card px-3 py-2.5 text-base outline-none focus:border-wine'
 
 // Email, then the 6-digit code from the email. No passwords.
-export function SignIn({ reason, onCancel }) {
+export function SignIn({ reason, onCancel, bare }) {
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
@@ -51,8 +51,8 @@ export function SignIn({ reason, onCancel }) {
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border-2 border-wine/40 bg-card p-5">
-      <p className="font-serif text-2xl leading-tight">{reason ? `Sign in ${reason}` : 'Sign in'}</p>
+    <div className={bare ? 'flex flex-col gap-3' : 'flex flex-col gap-3 rounded-2xl border-2 border-wine/40 bg-card p-5'}>
+      {!bare && <p className="font-serif text-2xl leading-tight">{reason ? `Sign in ${reason}` : 'Sign in'}</p>}
       {!sent ? (
         <form
           className="flex flex-col gap-3"
@@ -64,7 +64,7 @@ export function SignIn({ reason, onCancel }) {
             })
           }}
         >
-          <p className="text-sm text-muted">Anyone can look around. To add, open or edit bottles, sign in with an email on the household list. We'll email you a 6-digit code.</p>
+          <p className="text-sm text-muted">We'll email you a 6-digit code.</p>
           <input className={input} type="email" autoComplete="email" inputMode="email" placeholder="Your email" value={email} onChange={(e) => setEmail(e.target.value)} />
           <Button disabled={busy || !email.trim()}>{busy ? 'Sending…' : 'Email me a code'}</Button>
         </form>
@@ -110,14 +110,18 @@ export function SignInPrompt({ reason, big }) {
   const [open, setOpen] = useState(false)
   const { signedIn } = useAuth()
   if (signedIn) return <RemovedNote />
-  if (open) return <SignIn reason={reason} onCancel={() => setOpen(false)} />
   const label = reason ? `Sign in ${reason}` : 'Sign in'
-  return big ? (
-    <Button onClick={() => setOpen(true)}>{label}</Button>
-  ) : (
-    <button className="text-sm text-muted underline underline-offset-4" onClick={() => setOpen(true)}>
-      {label}
-    </button>
+  return (
+    <>
+      {big ? (
+        <Button onClick={() => setOpen(true)}>{label}</Button>
+      ) : (
+        <button className="text-sm text-muted underline underline-offset-4" onClick={() => setOpen(true)}>
+          {label}
+        </button>
+      )}
+      {open && <SignInModal onClose={() => setOpen(false)} />}
+    </>
   )
 }
 
@@ -132,73 +136,92 @@ function RemovedNote() {
   )
 }
 
-// Bottom of every page, on one line: "Back to cellar" (except on the cellar itself) and the account.
-// Signed in, the account is a person icon and name that opens Sign out; on the cellar page owners also get
-// a gear that opens the list of people who can make changes.
-export function AccountFooter({ page }) {
+export function SignInModal({ onClose }) {
+  const { member } = useAuth()
+  useEffect(() => {
+    if (member) onClose() // signed in: close the pop-up
+  }, [member])
+  return (
+    <Modal title="Log in" onClose={onClose}>
+      <SignIn bare />
+    </Modal>
+  )
+}
+
+const ROLE = { admin: 'admin', owner: 'manager', guest: 'guest' }
+
+// Top right of every page. Signed in: person icon and name, opening Settings (admin and managers) and Sign out.
+// Signed out: person icon and "Log in".
+export function AccountMenu() {
   const { member, signedIn, ready } = useAuth()
   const [menu, setMenu] = useState(false)
-  const [people, setPeople] = useState(false)
-  const [signingIn, setSigningIn] = useState(false)
-  if (!ready) return null
+  const [modal, setModal] = useState(null) // 'login' | 'users'
+  useEffect(() => {
+    if (!menu) return
+    const close = (e) => !e.target.closest?.('[data-account]') && setMenu(false)
+    document.addEventListener('mousedown', close)
+    document.addEventListener('touchstart', close)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('touchstart', close)
+    }
+  }, [menu])
+  if (!ready) return <span className="h-8 w-16" />
   const manager = member && (member.role === 'owner' || member.role === 'admin')
-  const dot = <span aria-hidden className="text-line">•</span>
-  const link = 'underline-offset-4 hover:underline'
+  const chip = 'flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1.5 text-sm text-ink hover:bg-sand'
+  const item = 'flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm whitespace-nowrap hover:bg-sand'
   return (
-    <div className="mt-10 flex flex-col items-center gap-4 text-sm text-muted">
-      <div className="flex items-center gap-3">
-        {page !== 'cellar' && (
-          <>
-            <a href={import.meta.env.BASE_URL} className={link}>
-              Back to cellar
-            </a>
-            {dot}
-          </>
-        )}
-        {member ? (
-          <span className="relative">
-            <button className={`flex items-center gap-1.5 ${link}`} onClick={() => setMenu(!menu)} aria-expanded={menu}>
-              <PersonIcon className="h-4 w-4" /> {member.name}
-            </button>
-            {menu && (
-              <span className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 rounded-xl border border-line bg-card py-1 shadow-lg">
-                <button className="block px-4 py-2 whitespace-nowrap hover:bg-sand" onClick={() => supabase.auth.signOut()}>
-                  Sign out
-                </button>
-              </span>
-            )}
-          </span>
-        ) : signedIn ? null : (
-          <button className={link} onClick={() => setSigningIn(!signingIn)}>
-            Sign in
-          </button>
-        )}
-        {page === 'cellar' && manager && (
-          <>
-            {dot}
-            <button onClick={() => setPeople(!people)} aria-label="People who can make changes" title="People who can make changes" className="rounded-full p-1 hover:bg-sand">
-              <GearIcon className="h-4 w-4" />
-            </button>
-          </>
-        )}
-      </div>
-      {signedIn && !member && <RemovedNote />}
-      {signingIn && !signedIn && (
-        <div className="w-full max-w-md text-left">
-          <SignIn onCancel={() => setSigningIn(false)} />
-        </div>
+    <span className="relative" data-account>
+      {member || signedIn ? (
+        <button className={chip} onClick={() => setMenu(!menu)} aria-expanded={menu} aria-haspopup="menu">
+          <PersonIcon className="h-4 w-4" />
+          <span className="max-w-28 truncate">{member ? member.name : 'Account'}</span>
+        </button>
+      ) : (
+        <button className={chip} onClick={() => setModal('login')}>
+          <PersonIcon className="h-4 w-4" /> Log in
+        </button>
       )}
-      {people && manager && <People me={member} />}
+      {menu && (
+        <span role="menu" className="absolute top-full right-0 z-30 mt-2 min-w-40 overflow-hidden rounded-xl border border-line bg-card py-1 shadow-lg">
+          {!member && <span className="block max-w-56 px-4 py-2 text-xs text-muted">This email is no longer authorized.</span>}
+          {manager && (
+            <button role="menuitem" className={item} onClick={() => { setMenu(false); setModal('users') }}>
+              <GearIcon className="h-4 w-4" /> Settings
+            </button>
+          )}
+          <button role="menuitem" className={item} onClick={() => { setMenu(false); supabase.auth.signOut() }}>
+            <span className="w-4" /> Sign out
+          </button>
+        </span>
+      )}
+      {modal === 'login' && <SignInModal onClose={() => setModal(null)} />}
+      {modal === 'users' && manager && (
+        <Modal title="Authorized users" onClose={() => setModal(null)}>
+          <People me={member} />
+        </Modal>
+      )}
+    </span>
+  )
+}
+
+// Bottom of the bottle and scan pages: a way back to the cellar.
+export function AccountFooter({ page }) {
+  if (page === 'cellar') return null
+  return (
+    <div className="mt-10 text-center text-sm text-muted">
+      <a href={import.meta.env.BASE_URL} className="underline-offset-4 hover:underline">
+        Back to cellar
+      </a>
     </div>
   )
 }
 
-// Owners add guests (for example someone staying with you) and remove them afterward.
+// The admin and managers add guests (for example someone staying with you) and remove them afterward.
 function People({ me }) {
   const [list, setList] = useState(null)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState('guest')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const load = () => listMembers().then(setList).catch((e) => setError(e.message))
@@ -218,33 +241,31 @@ function People({ me }) {
     setBusy(false)
   }
 
+  const order = { admin: 0, owner: 1, guest: 2 }
   return (
-    <div className="flex w-full max-w-xl flex-col gap-3 rounded-2xl border border-line bg-card p-5 text-left text-sm text-ink">
-      <p className="font-serif text-2xl leading-tight">People who can make changes</p>
-      <p className="text-muted">Anyone can view the cellar. People on this list can sign in with an email code to add, open and edit bottles. Removing someone takes effect right away, even on a device they're signed in on.</p>
+    <div className="flex flex-col gap-4 text-sm text-ink">
       <ul className="divide-y divide-line rounded-xl border border-line">
-        {(list || []).map((p) => (
-          <li key={p.email} className="flex items-center justify-between gap-3 p-3">
-            <span className="min-w-0">
-              <span className="block font-semibold">
-                {p.name} <span className="font-normal text-muted">{p.role === 'admin' ? '(admin, can\'t be removed)' : p.role === 'owner' ? '(can manage this list)' : '(guest)'}</span>
+        {[...(list || [])]
+          .sort((a, z) => order[a.role] - order[z.role] || a.name.localeCompare(z.name))
+          .map((p) => (
+            <li key={p.email} className="flex items-center justify-between gap-3 p-3">
+              <span className="min-w-0">
+                <span className="block font-semibold">
+                  {p.name} <span className="font-normal text-muted">({ROLE[p.role] || p.role})</span>
+                </span>
+                <span className="block truncate text-muted">{p.email}</span>
               </span>
-              <span className="block truncate text-muted">
-                {p.email}
-                {p.role === 'guest' && p.added_at ? `, added ${formatDate(p.added_at)}` : ''}
-              </span>
-            </span>
-            {p.email !== me.email && p.role !== 'admin' && (
-              <button
-                className="shrink-0 rounded-lg border border-line px-3 py-1.5"
-                disabled={busy}
-                onClick={() => window.confirm(`Remove ${p.name}? They won't be able to make changes anymore.`) && run(() => removeMember(p.email))}
-              >
-                Remove
-              </button>
-            )}
-          </li>
-        ))}
+              {p.email !== me.email && p.role !== 'admin' && (
+                <button
+                  className="shrink-0 rounded-lg border border-line px-3 py-1.5"
+                  disabled={busy}
+                  onClick={() => window.confirm(`Remove ${p.name}?`) && run(() => removeMember(p.email))}
+                >
+                  Remove
+                </button>
+              )}
+            </li>
+          ))}
         {!list && <li className="p-3 text-muted">Loading…</li>}
       </ul>
       <form
@@ -252,24 +273,16 @@ function People({ me }) {
         onSubmit={(e) => {
           e.preventDefault()
           run(async () => {
-            await addMember({ email, name, role })
+            await addMember({ email, name, role: 'guest' })
             setName('')
             setEmail('')
-            setRole('guest')
           })
         }}
       >
-        <p className="font-semibold">Add someone</p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <input className={input} placeholder="Name, for example Winston" value={name} onChange={(e) => setName(e.target.value)} />
-          <input className={input} type="email" inputMode="email" placeholder="Their email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </div>
-        <label className="flex items-center gap-2 text-muted">
-          <input type="checkbox" checked={role === 'owner'} onChange={(e) => setRole(e.target.checked ? 'owner' : 'guest')} />
-          Can also manage this list
-        </label>
-        <Button disabled={busy || !email.trim() || !name.trim()}>{busy ? 'Saving…' : 'Add to the list'}</Button>
-        <p className="text-xs text-muted">Then tell them to open buysacoke.com/cave, tap Sign in at the bottom, and enter this email.</p>
+        <p className="font-semibold">Add user</p>
+        <input className={input} placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className={input} type="email" inputMode="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Button disabled={busy || !email.trim() || !name.trim()}>{busy ? 'Saving…' : 'Submit'}</Button>
       </form>
       {error && <ErrorNote message={error} />}
     </div>

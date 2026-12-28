@@ -78,7 +78,7 @@ Every change to a bottle writes an `events` row. That table is the audit trail.
 ## Sign-in (`supabase/sign-in.sql`)
 
 - Supabase Auth, email one-time codes only (`signInWithOtp` then `verifyOtp` type `email`). The Magic Link and Confirm signup email templates show `{{ .Token }}`. Emails go through Resend as custom SMTP (Supabase's built-in sender only reaches team members).
-- `cave_members` (email, name, role admin|owner|guest) is the list. There is exactly one admin (Austin, `supabase/admin.sql`): an owner who can't be removed, changed or created from the app, only from the SQL Editor. A trigger on `auth.users` refuses any email not on it, so strangers never get a code. Owners add and remove people from the footer ("People who can make changes"); removal takes effect immediately because every rule checks the list on each request.
+- `cave_members` (email, name, role admin|owner|guest) is the list. There is exactly one admin (Austin, `supabase/admin.sql`): an owner who can't be removed, changed or created from the app, only from the SQL Editor. A trigger on `auth.users` refuses any email not on it, so strangers never get a code. The admin and managers add and remove guests in Settings > Authorized users; removal takes effect immediately because every rule checks the list on each request.
 - RLS on: `anon` can only select. `authenticated` can insert and update only if `cave_is_member()`. Uploads to `labels` and `cave_remove_bottle` are members only. `identify` checks the caller's token and membership itself.
 - Signed out, pages are read-only with "Sign in to …" prompts (`MembersOnly`). A refused email sees "New users must be authorized first."
 - Bottle pages have previous and next arrows on the photo (plus left/right keys and a sideways swipe) that step through in-cellar bottles in number order, with "3 of 18".
@@ -139,7 +139,7 @@ Opening must be idempotent: update only where `status = 'in_cellar'`, so a doubl
 - "Select" turns on checkboxes (per wine row, and per bottle for wines with several), with "Select all N" for what the filters show. A bar at the bottom moves the ticked bottles to one location (`LocationPicker`), writing an `edited` event per bottle.
 - Search box plus filter chips (native pickers): Winery, Varietal, Region, Country, Vintage (NV included), Location (No location listed first when any bottle lacks one), with bottle counts; and Sort (A to Z, oldest first, most valuable, recently added). "Showing X of Y bottles" and Clear when filtering.
 - A "History" tab listing recent events.
-- Footer on every page, one line: "Back to cellar" (not on the cellar itself) • "Sign in", or a person icon and name that opens Sign out. On the cellar page owners and the admin also get a gear that opens "People who can make changes". Loading shows a spinner.
+- Account at the top right of every page (`AccountMenu` in the header): signed out, a person icon and "Log in" (opens a sign-in pop-up); signed in, the person icon and name, opening a menu with Settings (admin and managers) and Sign out. Settings opens the "Authorized users" pop-up: everyone with their role (admin, manager = `owner`, guest), Remove, and "Add user" (name, email, Submit; always a guest). Bottle and scan pages end with "Back to cellar". Loading shows a spinner.
 - A box to type a sticker number and jump to `?b={code}`.
 - A "Scan a bottle" button that opens the scan view.
 
