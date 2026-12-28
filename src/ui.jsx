@@ -77,10 +77,16 @@ export function WineCard({ wine, location }) {
   const src = winePhoto(wine)
   const details = [wine?.varietal, wine?.region, wine?.country].filter(Boolean).join(', ')
   return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-card">
+    <div className="wine-card overflow-hidden rounded-2xl border border-line bg-card md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       {(src || nav) && (
-        <div className="relative bg-sand">
-          {src ? <img src={src} alt="" className="max-h-80 w-full object-contain" /> : <div className="h-16" />}
+        <div className="relative isolate flex min-h-16 items-center justify-center overflow-hidden bg-[#2b2421]">
+          {src && (
+            <>
+              {/* The same photo, blurred and dimmed, fills the space around it so the card takes on the photo's colours. */}
+              <img src={src} alt="" aria-hidden className="absolute inset-0 -z-10 h-full w-full scale-125 object-cover opacity-70 blur-2xl" />
+              <img src={src} alt="" className="max-h-96 w-auto max-w-full object-contain shadow-[0_0_40px_rgba(0,0,0,0.35)] md:max-h-[34rem]" />
+            </>
+          )}
           {nav && (
             <>
               <NavArrow code={nav.prev} dir="prev" />
@@ -94,9 +100,9 @@ export function WineCard({ wine, location }) {
           )}
         </div>
       )}
-      <div className="flex flex-col gap-1 p-5">
+      <div className="flex flex-col gap-1 p-5 md:justify-center md:p-8">
         {wine?.vintage && <span className="text-sm font-semibold tracking-wide text-muted">{wine.vintage}</span>}
-        <h1 className="font-serif text-3xl leading-tight">{wineTitle(wine)}</h1>
+        <h1 className="font-serif text-3xl leading-tight md:text-4xl">{wineTitle(wine)}</h1>
         {details && <p className="text-muted">{details}</p>}
         <ValueLine wine={wine} />
         {location && <p className="text-sm text-muted">Location: {location}</p>}
@@ -196,28 +202,44 @@ const host = (url) => {
   }
 }
 
+// "Estimated value $46 a bottle" with a small toggle; the note and sources open below it when tapped.
 export function ValueLine({ wine }) {
+  const [open, setOpen] = useState(false)
   if (!wine) return null
   const src = wine.est_value_source
   if (wine.est_value == null && src !== 'web') return null
+  const sources = src === 'web' ? wine.est_value_sources || [] : []
+  const hasMore = (src === 'web' && (wine.est_value_note || sources.length)) || src === 'claude' || src === 'manual'
+  const hint = src === 'web' && sources.length ? `${sources.length} ${sources.length === 1 ? 'source' : 'sources'}` : src === 'claude' ? 'rough guess' : src === 'manual' ? 'set by hand' : 'details'
   return (
     <div className="text-sm text-muted">
-      {wine.est_value != null && <p>Estimated value {formatMoney(wine.est_value)} a bottle</p>}
-      {src === 'claude' && <p className="text-xs">Rough guess from the label. Not checked online yet.</p>}
-      {src === 'manual' && <p className="text-xs">Set by hand.</p>}
-      {src === 'web' && wine.est_value_note && <p className="text-xs">{wine.est_value_note}</p>}
-      {src === 'web' && wine.est_value_sources?.length > 0 && (
-        <p className="text-xs">
-          Sources:{' '}
-          {wine.est_value_sources.map((s, i) => (
-            <span key={s.url}>
-              {i > 0 && ', '}
-              <a href={s.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
-                {host(s.url)}
-              </a>
-            </span>
-          ))}
-        </p>
+      <p className="flex flex-wrap items-baseline gap-x-2">
+        {wine.est_value != null && <span>Estimated value {formatMoney(wine.est_value)} a bottle</span>}
+        {hasMore && (
+          <button className="text-xs underline-offset-2 hover:underline" onClick={() => setOpen(!open)} aria-expanded={open}>
+            ({hint}) <span aria-hidden className={`inline-block transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
+          </button>
+        )}
+      </p>
+      {open && (
+        <div className="mt-1 flex flex-col gap-0.5 text-xs">
+          {src === 'claude' && <p>Rough guess from the label. Not checked online yet.</p>}
+          {src === 'manual' && <p>Set by hand.</p>}
+          {src === 'web' && wine.est_value_note && <p>{wine.est_value_note}</p>}
+          {sources.length > 0 && (
+            <p>
+              Sources:{' '}
+              {sources.map((x, k) => (
+                <span key={x.url}>
+                  {k > 0 && ', '}
+                  <a href={x.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                    {host(x.url)}
+                  </a>
+                </span>
+              ))}
+            </p>
+          )}
+        </div>
       )}
     </div>
   )

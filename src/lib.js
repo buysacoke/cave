@@ -513,17 +513,9 @@ export function winePhoto(wine) {
   return photoUrl(faded ? wine.photo_faded_path : wine.label_photo_path)
 }
 
-// The cellar's wines in list order (A to Z, as the cellar page shows them), one entry per wine with its
-// first bottle's number. Used by the arrows on a bottle's page.
-export async function wineOrder() {
-  const { data, error } = await supabase.from('bottles').select('code, wine_id, wine:wines(producer, name, vintage)').eq('status', 'in_cellar')
+// Bottle numbers in the cellar, in number order (1001, 1002, ...). Used by the arrows on a bottle's page.
+export async function bottleOrder() {
+  const { data, error } = await supabase.from('bottles').select('code').eq('status', 'in_cellar')
   if (error) return []
-  const first = new Map()
-  for (const b of data || []) {
-    const cur = first.get(b.wine_id)
-    if (!cur || Number(b.code) < Number(cur.code)) first.set(b.wine_id, b)
-  }
-  return [...first.values()].sort(
-    (a, z) => wineTitle(a.wine).localeCompare(wineTitle(z.wine)) || (a.wine?.vintage || 0) - (z.wine?.vintage || 0),
-  )
+  return (data || []).map((b) => b.code).sort((a, z) => Number(a) - Number(z))
 }

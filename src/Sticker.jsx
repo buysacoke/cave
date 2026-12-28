@@ -28,10 +28,13 @@ import {
   moveBottles,
   splitBottle,
   setBottleLocation,
-  wineOrder,
+  bottleOrder,
   stickerUrl,
 } from './lib.js'
 import { MembersOnly, useAuth } from './auth.jsx'
+// On computers the wine card spans the page and everything else in a section stays phone width, centred.
+const WIDE = 'wide flex flex-col gap-5 md:[&>*:not(.wine-card)]:mx-auto md:[&>*:not(.wine-card)]:w-full md:[&>*:not(.wine-card)]:max-w-xl'
+
 import { WineNavContext, Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, LocationPicker, EMPTY_WINE, addTo } from './ui.jsx'
 
 export default function Sticker({ code }) {
@@ -57,8 +60,10 @@ export default function Sticker({ code }) {
 
   return (
     <WineNavContext.Provider value={nav}>
-    <div className="flex flex-col gap-6">
-      <Header code={code} />
+    <div className="flex flex-col gap-6 md:[&>*:not(.wide)]:mx-auto md:[&>*:not(.wide)]:w-full md:[&>*:not(.wide)]:max-w-xl">
+      <div className="wide">
+        <Header code={code} />
+      </div>
       {error && <ErrorNote message={error} onRetry={load} />}
       {!error && bottle === undefined && <p className="text-muted">Looking up sticker {code}…</p>}
       {!error && bottle === null && <UnusedNote code={code} />}
@@ -77,25 +82,19 @@ export default function Sticker({ code }) {
   )
 }
 
-// Previous and next wine in cellar order, with left/right arrow keys and a sideways swipe to move between them.
+// Previous and next bottle by number, with left/right arrow keys and a sideways swipe to move between them.
 function useWineNav(bottle) {
   const [order, setOrder] = useState(null)
   useEffect(() => {
-    if (bottle) wineOrder().then(setOrder)
+    if (bottle) bottleOrder().then(setOrder)
   }, [bottle?.code])
 
   let nav = null
   if (bottle && order?.length) {
-    let i = order.findIndex((b) => b.wine_id === bottle.wine_id)
-    if (i >= 0) {
-      nav = { prev: order[i - 1]?.code, next: order[i + 1]?.code, pos: i + 1, total: order.length }
-    } else {
-      // An opened bottle isn't in the list: point to its neighbours by name.
-      const t = wineTitle(bottle.wine)
-      const after = order.findIndex((b) => wineTitle(b.wine).localeCompare(t) > 0)
-      const j = after < 0 ? order.length : after
-      nav = { prev: order[j - 1]?.code, next: order[j]?.code }
-    }
+    const n = Number(bottle.code)
+    const i = order.indexOf(bottle.code)
+    if (i >= 0) nav = { prev: order[i - 1], next: order[i + 1], pos: i + 1, total: order.length }
+    else nav = { prev: [...order].reverse().find((c) => Number(c) < n), next: order.find((c) => Number(c) > n) } // opened bottle
     if (!nav.prev && !nav.next) nav = null
   }
 
@@ -147,7 +146,7 @@ function InCellar(props) {
   const { member, ready } = useAuth()
   if (ready && !member) {
     return (
-      <div className="flex flex-col gap-5">
+      <div className={WIDE}>
         <WineCard wine={props.bottle.wine} location={props.bottle.location} />
         <MembersOnly reason="to open or edit this bottle" />
       </div>
@@ -175,7 +174,7 @@ function InCellarEditable({ bottle, onChanged }) {
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className={WIDE}>
       <WineCard wine={bottle.wine} location={bottle.location} />
       {!confirming ? (
         <Button onClick={() => setConfirming(true)}>I'm opening this bottle</Button>
@@ -507,7 +506,7 @@ function Opened({ bottle, onChanged }) {
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className={WIDE}>
       <WineCard wine={bottle.wine} />
       <div className="rounded-2xl border border-line bg-card p-5 text-center">
         <p className="font-serif text-2xl">Enjoy it.</p>

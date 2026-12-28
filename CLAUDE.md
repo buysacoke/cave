@@ -81,12 +81,13 @@ Every change to a bottle writes an `events` row. That table is the audit trail.
 - `cave_members` (email, name, role admin|owner|guest) is the list. There is exactly one admin (Austin, `supabase/admin.sql`): an owner who can't be removed, changed or created from the app, only from the SQL Editor. A trigger on `auth.users` refuses any email not on it, so strangers never get a code. Owners add and remove people from the footer ("People who can make changes"); removal takes effect immediately because every rule checks the list on each request.
 - RLS on: `anon` can only select. `authenticated` can insert and update only if `cave_is_member()`. Uploads to `labels` and `cave_remove_bottle` are members only. `identify` checks the caller's token and membership itself.
 - Signed out, pages are read-only with "Sign in to …" prompts (`MembersOnly`). A refused email sees "New users must be authorized first."
-- Bottle pages have previous and next arrows on the photo (plus left/right keys and a sideways swipe) that step through the cellar's wines A to Z, one stop per wine, with "3 of 18".
+- Bottle pages have previous and next arrows on the photo (plus left/right keys and a sideways swipe) that step through in-cellar bottles in number order, with "3 of 18".
+- Wine card: photo over a blurred, dimmed copy of itself (so the empty space takes the photo's colours). On computers bottle pages widen to max-w-5xl and the card goes side by side (photo left, details right); buttons and forms below stay phone width.
 
 - Before creating a wine, the app checks for an existing wine with the same producer, wine and vintage (ignoring case) and offers to add the bottle to it instead.
 - `cave_remove_bottle(code)` deletes a bottle added by mistake, only within 24 hours of adding it, logs a `removed` event, and deletes the wine if nothing else uses it.
 - Estimated values: the label read gives a quick guess (`claude`). Then `identify` mode `value` has Claude search the web (up to 3 searches, `web_search_20250305`) for that one wine and returns value, range, a note and up to 3 sources, saved as `web`. Lookups use `claude-haiku-5-5` (label reading stays on Sonnet). A lookup runs once in the background when a wine is created, from that device only; otherwise only on request ("Look up the price online" on the bottle page, "Check N prices online" on the cellar page, up to 25 at a time). Never per page visit (`AUTO_LOOKUP = false`), since several open tabs duplicated lookups.
-- A value typed on the bottle page is saved as `manual` and is never replaced by a lookup. Web values always show their sources.
+- A value typed on the bottle page is saved as `manual` and is never replaced by a lookup. The wine card shows "Estimated value $46 a bottle (3 sources ›)"; tapping it opens the note and the source links.
 
 ## Daily limits
 
