@@ -9,6 +9,19 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+      <script>
+      // After a deploy, a page cached by the browser can point at code files that no longer exist, which
+      // leaves a blank page. If the app's code fails to load, reload once with a fresh copy of the page.
+      window.addEventListener('error', function (e) {
+        var t = e.target
+        if (!t || (t.tagName !== 'SCRIPT' && t.tagName !== 'LINK')) return
+        if (String(t.src || t.href || '').indexOf('/cave/assets/') < 0) return // only Cave's own code, not fonts
+        var u = new URL(location.href)
+        if (u.searchParams.has('fresh')) return
+        u.searchParams.set('fresh', Date.now())
+        location.replace(u.toString())
+      }, true)
+    </script>
   </head>
   <body>
     <div id="root"></div>
