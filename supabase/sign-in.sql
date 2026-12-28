@@ -60,7 +60,7 @@ create or replace function public.cave_check_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if not exists (select 1 from public.cave_members where email = lower(new.email)) then
-    raise exception 'CAVE_AUTH: That email is not on the list. Ask Austin or Alison to add it.';
+    raise exception 'CAVE_AUTH: Only people on the household list can sign in.';
   end if;
   return new;
 end $$;

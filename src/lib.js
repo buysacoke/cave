@@ -466,7 +466,9 @@ export async function sendCode(email) {
   const { error } = await supabase.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { shouldCreateUser: true } })
   if (!error) return
   // The list check runs when Supabase creates the account, and comes back as a generic database error.
-  if (/database error|not on the list/i.test(error.message)) throw new Error('That email is not on the list. Ask Austin or Alison to add it.')
+  // Refused because the email isn't on the list (our check), or because Supabase isn't accepting new accounts at all.
+  if (/database error|not on the list|signups? not allowed|not allowed for this instance/i.test(error.message))
+    throw new Error('Only people on the household list can sign in. If that should include you, ask Austin or Alison to add this email.')
   if (/rate|seconds/i.test(error.message)) throw new Error('A code was just sent. Wait a minute before asking for another.')
   throw new Error(error.message)
 }

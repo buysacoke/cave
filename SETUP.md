@@ -89,7 +89,7 @@ Do these in order. Step 4 locks the old site out of saving, so tell Claude as so
    host `smtp.resend.com`, port `465`, username `resend`, password = the Resend key, sender email `cave@buysacoke.com`, sender name `Cave`.
 3. **Supabase email templates.** Authentication > Emails > Templates. In both **Magic Link** and **Confirm signup**:
    subject `Your Cave code: {{ .Token }}`, body `<p>Your Cave sign-in code is <strong>{{ .Token }}</strong>. It works for an hour.</p>`.
-   Also Authentication > URL Configuration > Site URL: `https://buysacoke.com/cave/`. Leave "Allow new users to sign up" on: the list in `sign-in.sql` blocks everyone else.
+   Also Authentication > URL Configuration > Site URL: `https://buysacoke.com/cave/`. Make sure **Authentication > Sign In / Providers > Allow new users to sign up** is ON. Supabase creates the account the first time someone asks for a code, and the list in `sign-in.sql` blocks every email that isn't on it. With this off, everyone (you included) gets "Signups not allowed".
 4. **SQL Editor:** open `supabase/sign-in.sql`, put your and Alison's emails in the insert at the bottom, run it. Then run `supabase/photo-styles.sql`.
 5. **Edge Functions.** `identify`: paste the new code from `supabase/functions/identify/index.ts` and deploy (Verify JWT stays off).
    `audit`: Deploy a new function > Via Editor, name `audit`, paste `supabase/functions/audit/index.ts`, deploy, turn Verify JWT off.
