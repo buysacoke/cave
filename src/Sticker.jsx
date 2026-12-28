@@ -23,6 +23,8 @@ import {
   needsLookup,
   fieldsFrom,
   changesIdentity,
+  describeEdit,
+  logEvent,
   otherBottlesOf,
   updateWineDetails,
   moveBottles,
@@ -217,13 +219,19 @@ function BottleEditor({ bottle, onClose, onSaved }) {
   if (!wine) return null
 
   // fn saves the details and returns the id of the wine the bottle ends up on; then value and location follow.
+  const detailsChanged = () => ['producer', 'name', 'vintage', 'varietal', 'region', 'country', 'notes'].some((k) => String(wine[k] ?? '').trim() !== String(form[k] ?? '').trim())
+  const valueChanged = () => (form.est_value || '').trim() !== startValue
+  const locationChanged = () => inCellar && (location || '') !== (bottle.location || '')
+
   async function run(fn) {
     setBusy(true)
     setError(null)
     try {
-      const wineId = (await fn()) || wine.id
-      if ((form.est_value || '').trim() !== startValue) await setValueByHand(wineId, form.est_value)
-      if (inCellar && (location || '') !== (bottle.location || '')) await setBottleLocation(bottle.code, location, bottle.location)
+      const what = describeEdit(wine, form)
+      const wineId = detailsChanged() ? (await fn()) || wine.id : wine.id
+      if (valueChanged()) await setValueByHand(wineId, form.est_value)
+      if (what) await logEvent(bottle.code, 'edited', what)
+      if (locationChanged()) await setBottleLocation(bottle.code, location, bottle.location)
       onSaved()
     } catch (err) {
       setError(err.message)
@@ -236,6 +244,7 @@ function BottleEditor({ bottle, onClose, onSaved }) {
     run(async () => (await moveBottles({ code: bottle.code, fromWineId: wine.id, toWineId: existing.id, all }), existing.id))
 
   async function save() {
+    if (!detailsChanged() && !valueChanged() && !locationChanged()) return onClose() // nothing changed: nothing to save or record
     if (!form.producer?.trim() && !form.name?.trim()) return setError('Give it at least a producer or a wine name.')
     if (form.vintage && !/^\d{4}$/.test(String(form.vintage).trim())) return setError('Vintage should be a year, like 2019, or empty for NV.')
     if (changesIdentity(wine, form)) {

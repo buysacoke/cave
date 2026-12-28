@@ -51,8 +51,30 @@ export async function functionError(error) {
   return error.message
 }
 
-export async function logEvent(code, kind) {
-  await supabase.from('events').insert({ code, kind, who: phoneUser() || null })
+export async function logEvent(code, kind, detail) {
+  const who = phoneUser() || null
+  if (detail) {
+    const { error } = await supabase.from('events').insert({ code, kind, who, detail })
+    if (!error) return
+  }
+  await supabase.from('events').insert({ code, kind, who }) // before history-moves.sql, or no detail
+}
+
+// What an edit changed, in a few words for the history: "vintage 2024 → 2023, value $46 → $50".
+const FIELD_NAMES = { producer: 'producer', name: 'wine', vintage: 'vintage', varietal: 'varietal', region: 'region', country: 'country', notes: 'notes' }
+export function describeEdit(wine, form) {
+  const parts = []
+  for (const [k, label] of Object.entries(FIELD_NAMES)) {
+    const before = String(wine[k] ?? '').trim()
+    const after = String(form[k] ?? '').trim()
+    if (before === after) continue
+    if (k === 'notes') parts.push('notes')
+    else parts.push(`${label} ${before || 'none'} → ${after || 'none'}`)
+  }
+  const v0 = wine.est_value != null ? Number(wine.est_value) : null
+  const v1 = toMoney(form.est_value)
+  if (v0 !== v1) parts.push(`value ${v0 == null ? 'none' : formatMoney(v0)} → ${v1 == null ? 'none' : formatMoney(v1)}`)
+  return parts.join(', ')
 }
 
 // Phone photos are huge. Shrink to a JPEG that is fine for Claude and cheap to store.
@@ -389,7 +411,6 @@ export async function updateWineDetails(wine, fields, code) {
   const update = { ...cleanDetails(fields), ...(changesIdentity(wine, fields) ? valueAfterIdentityChange(wine) : {}) }
   const { error } = await supabase.from('wines').update(update).eq('id', wine.id)
   if (error) throw new Error(friendlyError(error.message))
-  await logEvent(code, 'edited')
 }
 
 // Move bottles to another wine: just this one, or every bottle of the old wine.
@@ -398,7 +419,6 @@ export async function moveBottles({ code, fromWineId, toWineId, all }) {
   q = all ? q.eq('wine_id', fromWineId) : q.eq('code', code)
   const { error } = await q
   if (error) throw new Error(friendlyError(error.message))
-  await logEvent(code, 'edited')
 }
 
 // Give just this bottle its own wine with the new details, keeping the photo.
@@ -424,7 +444,7 @@ export async function splitBottle(wine, fields, code) {
 export async function setBottleLocation(code, location, from) {
   const { error } = await supabase.from('bottles').update({ location: location?.trim() || null }).eq('code', code)
   if (error) throw new Error(friendlyError(error.message))
-  await logMoves([{ code, from, to: location }])
+  if ((from || null) !== (location?.trim() || null)) await logMoves([{ code, from, to: location }])
 }
 
 // If the photo shows a Cave sticker's QR code, return its bottle number. Runs on the phone, no Claude call.
@@ -455,11 +475,14 @@ export async function stickerCodeInPhoto(file) {
 // Record moves between locations in the history: [{ code, from, to }].
 const placeName = (l) => (l && l.trim()) || 'no location'
 async function logMoves(moves) {
+  if (!moves.length) return []
   const who = phoneUser() || null
   const rows = moves.map((m) => ({ code: m.code, kind: 'moved', who, detail: `from ${placeName(m.from)} to ${placeName(m.to)}` }))
-  const { error } = await supabase.from('events').insert(rows)
+  const { data, error } = await supabase.from('events').insert(rows).select('id')
+  if (!error) return (data || []).map((r) => r.id)
   // Before history-moves.sql has been run, fall back to plain "edited" entries.
-  if (error) await supabase.from('events').insert(moves.map((m) => ({ code: m.code, kind: 'edited', who })))
+  await supabase.from('events').insert(moves.map((m) => ({ code: m.code, kind: 'edited', who })))
+  return []
 }
 
 // Move bottles to one location. `from` maps each code to where it was, for the history and for Undo.
@@ -468,11 +491,12 @@ export async function moveBottlesTo(codes, location, from = {}) {
   const to = location?.trim() || null
   const { error } = await supabase.from('bottles').update({ location: to }).in('code', codes)
   if (error) throw new Error(friendlyError(error.message))
-  await logMoves(codes.filter((c) => (from[c] || null) !== to).map((code) => ({ code, from: from[code], to })))
+  return logMoves(codes.filter((c) => (from[c] || null) !== to).map((code) => ({ code, from: from[code], to })))
 }
 
-// Put bottles back where they were before a move (Undo): `places` maps code to its old location.
-export async function restoreLocations(places, movedTo) {
+// Undo a move: put bottles back where they were (`places` maps code to its old location) and erase the
+// move from the history, since nothing really changed. `eventIds` are the ids moveBottlesTo returned.
+export async function restoreLocations(places, movedTo, eventIds = []) {
   const groups = new Map()
   for (const [code, loc] of Object.entries(places)) {
     const key = loc || ''
@@ -482,7 +506,14 @@ export async function restoreLocations(places, movedTo) {
     const { error } = await supabase.from('bottles').update({ location: loc || null }).in('code', codes)
     if (error) throw new Error(friendlyError(error.message))
   }
-  await logMoves(Object.entries(places).map(([code, loc]) => ({ code, from: movedTo, to: loc })))
+  const { error } = eventIds.length ? await supabase.rpc('cave_forget_moves', { p_ids: eventIds }) : { error: true }
+  // Without undo-moves.sql, record the move back instead.
+  if (error)
+    await logMoves(
+      Object.entries(places)
+        .filter(([, loc]) => (loc || null) !== (movedTo || null))
+        .map(([code, loc]) => ({ code, from: movedTo, to: loc })),
+    )
 }
 
 // ---- Sign-in: email and a 6-digit code, only for emails on the list ----

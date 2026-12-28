@@ -205,14 +205,16 @@ export function AccountMenu() {
   )
 }
 
-// Bottom of the bottle and scan pages: a way back to the cellar.
+// Bottom of every page: a way back to the cellar (not on the cellar itself) and a small copyright line.
 export function AccountFooter({ page }) {
-  if (page === 'cellar') return null
   return (
-    <div className="mt-10 text-center text-sm text-muted">
-      <a href={import.meta.env.BASE_URL} className="underline-offset-4 hover:underline">
-        Back to cellar
-      </a>
+    <div className="mt-10 flex flex-col items-center gap-3 text-sm text-muted">
+      {page !== 'cellar' && (
+        <a href={import.meta.env.BASE_URL} className="underline-offset-4 hover:underline">
+          Back to cellar
+        </a>
+      )}
+      <p className="text-xs text-muted/70">© {new Date().getFullYear()} ALO</p>
     </div>
   )
 }

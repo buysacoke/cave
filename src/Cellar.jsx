@@ -358,11 +358,11 @@ export default function Cellar() {
     setMoving(true)
     setError(null)
     try {
-      await moveBottlesTo(codes, to, before)
+      const eventIds = await moveBottlesTo(codes, to, before)
       setLocal(Object.fromEntries(codes.map((c) => [c, to])))
       stopSelecting()
       reloadEvents()
-      setToast({ text: `Moved ${codes.length} ${codes.length === 1 ? 'bottle' : 'bottles'} to ${to || 'no location'}`, places: before, to })
+      setToast({ text: `Moved ${codes.length} ${codes.length === 1 ? 'bottle' : 'bottles'} to ${to || 'no location'}`, places: before, to, eventIds })
     } catch (err) {
       setError(err.message)
     }
@@ -372,7 +372,7 @@ export default function Cellar() {
     const t = toast
     setToast(null)
     try {
-      await restoreLocations(t.places, t.to)
+      await restoreLocations(t.places, t.to, t.eventIds)
       setLocal(t.places)
       reloadEvents()
     } catch (err) {
@@ -452,7 +452,8 @@ export default function Cellar() {
   return (
     <div className="flex flex-col gap-4">
       <Header />
-      <div className="flex items-center justify-between gap-3">
+      {/* Phones: count and number box, then Scan, then the tabs. Computers: one row, tabs centred. */}
+      <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-4 md:grid-cols-[1fr_auto_1fr]">
         <div className="leading-tight">
           <p>
             <span className="font-serif text-4xl">{bottles ? total : ' '}</span>{' '}
@@ -465,47 +466,45 @@ export default function Cellar() {
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
-        <form onSubmit={goToSticker} className="flex items-center gap-2">
-          <input
-            value={jump}
-            onChange={(e) => setJump(e.target.value)}
-            inputMode="numeric"
-            placeholder="No."
-            aria-label="Bottle number"
-            className="w-16 rounded-xl border border-line bg-card px-2 py-2 text-center"
-          />
-          <button className="rounded-xl border border-line px-3 py-2 text-sm font-semibold">Go</button>
-        </form>
+        <div className="col-span-2 row-start-3 grid w-full grid-cols-2 gap-2 rounded-full bg-sand p-1 text-sm font-medium md:col-span-1 md:col-start-2 md:row-start-1 md:w-72">
+          {[
+            ['cellar', 'Cellar'],
+            ['history', 'History'],
+          ].map(([t, label]) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`rounded-full py-2 ${tab === t ? 'bg-card shadow-sm' : 'text-muted'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="col-start-2 row-start-1 flex items-center gap-2 justify-self-end md:col-start-3">
+          <form onSubmit={goToSticker} className="flex items-center gap-2">
+            <input
+              value={jump}
+              onChange={(e) => setJump(e.target.value)}
+              inputMode="numeric"
+              placeholder="No."
+              aria-label="Bottle number"
+              className="w-16 rounded-xl border border-line bg-card px-2 py-2 text-center"
+            />
+            <button className="rounded-xl border border-line px-3 py-2 text-sm font-semibold">Go</button>
+          </form>
+          <a
+            href={`${import.meta.env.BASE_URL}?scan=1`}
+            className="hidden min-h-11 items-center rounded-xl bg-wine px-6 font-semibold whitespace-nowrap text-card md:flex"
+          >
+            Scan a bottle
+          </a>
+        </div>
         <a
           href={`${import.meta.env.BASE_URL}?scan=1`}
-          className="hidden min-h-11 items-center rounded-xl bg-wine px-6 font-semibold text-card md:flex"
+          className="col-span-2 row-start-2 flex min-h-12 items-center justify-center rounded-2xl bg-wine px-5 text-lg font-semibold text-card md:hidden"
         >
           Scan a bottle
         </a>
-        </div>
-      </div>
-
-      <a
-        href={`${import.meta.env.BASE_URL}?scan=1`}
-        className="flex min-h-12 items-center justify-center rounded-2xl bg-wine px-5 text-lg font-semibold text-card md:hidden"
-      >
-        Scan a bottle
-      </a>
-
-      <div className="grid grid-cols-2 gap-2 rounded-full bg-sand p-1 text-sm font-medium md:max-w-sm">
-        {[
-          ['cellar', 'Cellar'],
-          ['history', 'History'],
-        ].map(([t, label]) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`rounded-full py-2 ${tab === t ? 'bg-card shadow-sm' : 'text-muted'}`}
-          >
-            {label}
-          </button>
-        ))}
       </div>
 
       {error && <ErrorNote message={error} />}
