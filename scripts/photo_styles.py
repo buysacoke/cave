@@ -18,9 +18,12 @@ def mask_for(img: Image.Image) -> Image.Image:
         _session = new_session("isnet-general-use")
     m = remove(img, session=_session, only_mask=True, post_process_mask=True)
     m = m.convert("L")
-    # Keep the largest solid shape only lightly cleaned: close small holes, then soften the edge a touch.
+    # Close small holes, then pull the edge in slightly so no sliver of background (a light fringe) stays
+    # on the bottle, then soften the edge a touch.
     m = m.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
-    return m.filter(ImageFilter.GaussianBlur(max(1, img.width // 400)))
+    shrink = 3 if img.height < 1000 else 5
+    m = m.filter(ImageFilter.MinFilter(shrink))
+    return m.filter(ImageFilter.GaussianBlur(max(1, img.height // 1000)))
 
 
 def plain(img: Image.Image, m: Image.Image) -> Image.Image:
