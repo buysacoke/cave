@@ -4,6 +4,8 @@ on:
   push:
     branches: [photo-preview]
   workflow_dispatch: {}
+permissions:
+  contents: write
 jobs:
   preview:
     runs-on: ubuntu-latest
@@ -20,7 +22,9 @@ jobs:
         run: |
           pip install -r requirements-photos.txt
           python preview_photos.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: photo-preview
-          path: scripts/preview/
+      - name: Save the results on the photo-preview-results branch
+        run: |
+          mkdir /tmp/out && cp scripts/preview/* /tmp/out/
+          git config user.name "photo-preview" && git config user.email "photo-preview@users.noreply.github.com"
+          git checkout --orphan photo-preview-results && git rm -rqf .
+          cp /tmp/out/* . && git add *.jpg && git commit -qm "Photo preview" && git push -f origin photo-preview-results
