@@ -502,31 +502,11 @@ export async function removeMember(email) {
   if (error) throw new Error(friendlyError(error.message))
 }
 
-// ---- Photo style: original, plain background, or faded background (made by the Photo styles job) ----
-const STYLE_KEY = 'cave-photo-style'
-export const PHOTO_STYLES = [
-  ['original', 'Original'],
-  ['plain', 'Plain'],
-  ['faded', 'Faded'],
-]
-export const photoStyle = () => {
-  try {
-    return localStorage.getItem(STYLE_KEY) || 'original'
-  } catch {
-    return 'original'
-  }
-}
-export const setPhotoStyle = (s) => {
-  try {
-    localStorage.setItem(STYLE_KEY, s)
-  } catch {
-    /* private browsing */
-  }
-}
-// The wine's photo in the chosen style, or the original until the styled versions of this photo exist.
+// ---- Photo shown in the app: the faded-background version made by the Photo styles job ----
+// The original photo is always kept (label_photo_path). Until the faded version of the current photo exists,
+// or if it was made from an older photo, the original is shown.
 export function winePhoto(wine) {
   if (!wine?.label_photo_path) return null
-  const style = photoStyle()
-  const styled = style === 'plain' ? wine.photo_plain_path : style === 'faded' ? wine.photo_faded_path : null
-  return photoUrl(styled && wine.styled_from === wine.label_photo_path ? styled : wine.label_photo_path)
+  const faded = wine.photo_faded_path && wine.styled_from === wine.label_photo_path
+  return photoUrl(faded ? wine.photo_faded_path : wine.label_photo_path)
 }

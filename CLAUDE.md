@@ -17,7 +17,7 @@ A wine cellar inventory for one household. Every bottle carries a numbered QR st
 - Two Supabase Edge Functions:
   - `identify`: takes a label photo, calls Claude, returns structured wine fields.
   - `audit`: run weekly by Supabase Cron, sends the recap email.
-- One GitHub Action, "Photo styles" (hourly, free on a public repo): `scripts/process_photos.py` uses rembg (`isnet-general-use`, runs on the runner, no API) to make two versions of each label photo, saved under `labels/styled/` and recorded in `wines.photo_plain_path`, `photo_faded_path` and `styled_from` (`supabase/photo-styles.sql`). A replaced photo gets restyled because `styled_from` no longer matches. The footer's "Photos: Original / Plain / Faded" switch picks which one the app shows on that device.
+- One GitHub Action, "Photo styles" (hourly, free on a public repo): `scripts/process_photos.py` uses rembg (`isnet-general-use`, runs on the runner, no API) to make two versions of each label photo, saved under `labels/styled/` and recorded in `wines.photo_plain_path`, `photo_faded_path` and `styled_from` (`supabase/photo-styles.sql`). A replaced photo gets restyled because `styled_from` no longer matches. The app shows the faded version everywhere (`winePhoto`), falling back to the original until it exists. Originals are never changed, so the styling can be redone any time.
 - Claude API, model `claude-sonnet-5-5`, used only for label recognition and enrichment.
 - Resend for the audit email.
 
