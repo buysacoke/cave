@@ -141,7 +141,7 @@ export function AccountFooter() {
       {member ? (
         <p>
           Signed in as {member.name}.{' '}
-          {member.role === 'owner' && (
+          {(member.role === 'owner' || member.role === 'admin') && (
             <>
               <button className="underline underline-offset-4" onClick={() => setPeople(!people)}>
                 {people ? 'Hide people' : 'People who can make changes'}
@@ -157,7 +157,7 @@ export function AccountFooter() {
       ) : (
         <SignInPrompt reason="to make changes" />
       )}
-      {people && member?.role === "owner" && <People me={member} />}
+      {people && (member?.role === 'owner' || member?.role === 'admin') && <People me={member} />}
     </div>
   )
 }
@@ -196,14 +196,14 @@ function People({ me }) {
           <li key={p.email} className="flex items-center justify-between gap-3 p-3">
             <span className="min-w-0">
               <span className="block font-semibold">
-                {p.name} <span className="font-normal text-muted">{p.role === 'owner' ? '(can manage this list)' : '(guest)'}</span>
+                {p.name} <span className="font-normal text-muted">{p.role === 'admin' ? '(admin, can\'t be removed)' : p.role === 'owner' ? '(can manage this list)' : '(guest)'}</span>
               </span>
               <span className="block truncate text-muted">
                 {p.email}
                 {p.role === 'guest' && p.added_at ? `, added ${formatDate(p.added_at)}` : ''}
               </span>
             </span>
-            {p.email !== me.email && (
+            {p.email !== me.email && p.role !== 'admin' && (
               <button
                 className="shrink-0 rounded-lg border border-line px-3 py-1.5"
                 disabled={busy}

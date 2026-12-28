@@ -468,7 +468,7 @@ export async function sendCode(email) {
   // The list check runs when Supabase creates the account, and comes back as a generic database error.
   // Refused because the email isn't on the list (our check), or because Supabase isn't accepting new accounts at all.
   if (/database error|not on the list|signups? not allowed|not allowed for this instance/i.test(error.message))
-    throw new Error('Only people on the household list can sign in. If that should include you, ask Austin or Alison to add this email.')
+    throw new Error('New users must be authorized first.')
   if (/rate|seconds/i.test(error.message)) throw new Error('A code was just sent. Wait a minute before asking for another.')
   throw new Error(error.message)
 }
@@ -511,4 +511,19 @@ export function winePhoto(wine) {
   if (!wine?.label_photo_path) return null
   const faded = wine.photo_faded_path && wine.styled_from === wine.label_photo_path
   return photoUrl(faded ? wine.photo_faded_path : wine.label_photo_path)
+}
+
+// The cellar's wines in list order (A to Z, as the cellar page shows them), one entry per wine with its
+// first bottle's number. Used by the arrows on a bottle's page.
+export async function wineOrder() {
+  const { data, error } = await supabase.from('bottles').select('code, wine_id, wine:wines(producer, name, vintage)').eq('status', 'in_cellar')
+  if (error) return []
+  const first = new Map()
+  for (const b of data || []) {
+    const cur = first.get(b.wine_id)
+    if (!cur || Number(b.code) < Number(cur.code)) first.set(b.wine_id, b)
+  }
+  return [...first.values()].sort(
+    (a, z) => wineTitle(a.wine).localeCompare(wineTitle(z.wine)) || (a.wine?.vintage || 0) - (z.wine?.vintage || 0),
+  )
 }

@@ -78,9 +78,10 @@ Every change to a bottle writes an `events` row. That table is the audit trail.
 ## Sign-in (`supabase/sign-in.sql`)
 
 - Supabase Auth, email one-time codes only (`signInWithOtp` then `verifyOtp` type `email`). The Magic Link and Confirm signup email templates show `{{ .Token }}`. Emails go through Resend as custom SMTP (Supabase's built-in sender only reaches team members).
-- `cave_members` (email, name, role owner|guest) is the list. A trigger on `auth.users` refuses any email not on it, so strangers never get a code. Owners add and remove people from the footer ("People who can make changes"); removal takes effect immediately because every rule checks the list on each request.
+- `cave_members` (email, name, role admin|owner|guest) is the list. There is exactly one admin (Austin, `supabase/admin.sql`): an owner who can't be removed, changed or created from the app, only from the SQL Editor. A trigger on `auth.users` refuses any email not on it, so strangers never get a code. Owners add and remove people from the footer ("People who can make changes"); removal takes effect immediately because every rule checks the list on each request.
 - RLS on: `anon` can only select. `authenticated` can insert and update only if `cave_is_member()`. Uploads to `labels` and `cave_remove_bottle` are members only. `identify` checks the caller's token and membership itself.
-- Signed out, pages are read-only with "Sign in to …" prompts (`MembersOnly`).
+- Signed out, pages are read-only with "Sign in to …" prompts (`MembersOnly`). A refused email sees "New users must be authorized first."
+- Bottle pages have previous and next arrows on the photo (plus left/right keys and a sideways swipe) that step through the cellar's wines A to Z, one stop per wine, with "3 of 18".
 
 - Before creating a wine, the app checks for an existing wine with the same producer, wine and vintage (ignoring case) and offers to add the bottle to it instead.
 - `cave_remove_bottle(code)` deletes a bottle added by mistake, only within 24 hours of adding it, logs a `removed` event, and deletes the wine if nothing else uses it.

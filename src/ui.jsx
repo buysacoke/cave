@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { photoUrl, winePhoto, wineTitle, formatMoney, hasSticker, knownLocations, rememberLocation, LOCATIONS } from './lib.js'
+import { createContext, useContext, useEffect, useState } from 'react'
+import { photoUrl, winePhoto, stickerUrl, wineTitle, formatMoney, hasSticker, knownLocations, rememberLocation, LOCATIONS } from './lib.js'
 
 
 export function Header({ code }) {
@@ -59,12 +59,41 @@ export function ErrorNote({ message, onRetry }) {
   )
 }
 
+// Previous and next wine for the arrows on a bottle's page: { prev, next, pos, total } (codes), or null.
+export const WineNavContext = createContext(null)
+
+function NavArrow({ code, dir }) {
+  const cls = `absolute top-1/2 -translate-y-1/2 ${dir === 'prev' ? 'left-3' : 'right-3'} flex h-11 w-11 items-center justify-center rounded-full bg-card/85 text-2xl leading-none text-ink shadow-md backdrop-blur transition active:scale-95`
+  const label = dir === 'prev' ? 'Previous wine' : 'Next wine'
+  return code ? (
+    <a href={stickerUrl(code)} className={cls} aria-label={label}>
+      <span aria-hidden className="-mt-0.5">{dir === 'prev' ? '‹' : '›'}</span>
+    </a>
+  ) : null
+}
+
 export function WineCard({ wine, location }) {
+  const nav = useContext(WineNavContext)
   const src = winePhoto(wine)
   const details = [wine?.varietal, wine?.region, wine?.country].filter(Boolean).join(', ')
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-card">
-      {src && <img src={src} alt="" className="max-h-80 w-full bg-sand object-contain" />}
+      {(src || nav) && (
+        <div className="relative bg-sand">
+          {src ? <img src={src} alt="" className="max-h-80 w-full object-contain" /> : <div className="h-16" />}
+          {nav && (
+            <>
+              <NavArrow code={nav.prev} dir="prev" />
+              <NavArrow code={nav.next} dir="next" />
+              {nav.pos && (
+                <span className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-2.5 py-0.5 text-xs text-muted backdrop-blur">
+                  {nav.pos} of {nav.total}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <div className="flex flex-col gap-1 p-5">
         {wine?.vintage && <span className="text-sm font-semibold tracking-wide text-muted">{wine.vintage}</span>}
         <h1 className="font-serif text-3xl leading-tight">{wineTitle(wine)}</h1>

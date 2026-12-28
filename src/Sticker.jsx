@@ -28,9 +28,11 @@ import {
   moveBottles,
   splitBottle,
   setBottleLocation,
+  wineOrder,
+  stickerUrl,
 } from './lib.js'
 import { MembersOnly, useAuth } from './auth.jsx'
-import { Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, LocationPicker, EMPTY_WINE, addTo } from './ui.jsx'
+import { WineNavContext, Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, LocationPicker, EMPTY_WINE, addTo } from './ui.jsx'
 
 export default function Sticker({ code }) {
   const [bottle, setBottle] = useState(undefined) // undefined = loading, null = unused sticker
@@ -51,7 +53,10 @@ export default function Sticker({ code }) {
     load()
   }, [load])
 
+  const nav = useWineNav(bottle)
+
   return (
+    <WineNavContext.Provider value={nav}>
     <div className="flex flex-col gap-6">
       <Header code={code} />
       {error && <ErrorNote message={error} onRetry={load} />}
@@ -68,7 +73,63 @@ export default function Sticker({ code }) {
         See the whole cellar
       </a>
     </div>
+    </WineNavContext.Provider>
   )
+}
+
+// Previous and next wine in cellar order, with left/right arrow keys and a sideways swipe to move between them.
+function useWineNav(bottle) {
+  const [order, setOrder] = useState(null)
+  useEffect(() => {
+    if (bottle) wineOrder().then(setOrder)
+  }, [bottle?.code])
+
+  let nav = null
+  if (bottle && order?.length) {
+    let i = order.findIndex((b) => b.wine_id === bottle.wine_id)
+    if (i >= 0) {
+      nav = { prev: order[i - 1]?.code, next: order[i + 1]?.code, pos: i + 1, total: order.length }
+    } else {
+      // An opened bottle isn't in the list: point to its neighbours by name.
+      const t = wineTitle(bottle.wine)
+      const after = order.findIndex((b) => wineTitle(b.wine).localeCompare(t) > 0)
+      const j = after < 0 ? order.length : after
+      nav = { prev: order[j - 1]?.code, next: order[j]?.code }
+    }
+    if (!nav.prev && !nav.next) nav = null
+  }
+
+  useEffect(() => {
+    if (!nav) return
+    const go = (code) => code && (window.location.href = stickerUrl(code))
+    const typing = (el) => el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)
+    const onKey = (e) => {
+      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'ArrowLeft') go(nav.prev)
+      if (e.key === 'ArrowRight') go(nav.next)
+    }
+    let start = null
+    const onStart = (e) => {
+      start = typing(e.target) || e.touches.length > 1 ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY }
+    }
+    const onEnd = (e) => {
+      if (!start) return
+      const dx = e.changedTouches[0].clientX - start.x
+      const dy = e.changedTouches[0].clientY - start.y
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 2) go(dx > 0 ? nav.prev : nav.next)
+      start = null
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('touchstart', onStart, { passive: true })
+    window.addEventListener('touchend', onEnd)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('touchstart', onStart)
+      window.removeEventListener('touchend', onEnd)
+    }
+  }, [nav?.prev, nav?.next])
+
+  return nav
 }
 
 function UnusedNote({ code }) {
