@@ -86,7 +86,7 @@ Every change to a bottle writes an `events` row. That table is the audit trail.
 
 - Before creating a wine, the app checks for an existing wine with the same producer, wine and vintage (ignoring case) and offers to add the bottle to it instead.
 - `cave_remove_bottle(code)` deletes a bottle added by mistake, only within 24 hours of adding it, logs a `removed` event, and deletes the wine if nothing else uses it.
-- Estimated values: the label read gives a quick guess (`claude`). Then `identify` mode `value` has Claude search the web (up to 3 searches, `web_search_20250305`) for that one wine and returns value, range, a note and up to 3 sources, saved as `web`. Lookups use `claude-haiku-5-5` (label reading stays on Sonnet). A lookup runs once in the background when a wine is created, from that device only; otherwise only on request ("Look up the price online" on the bottle page, "Check N prices online" on the cellar page, up to 25 at a time). Never per page visit (`AUTO_LOOKUP = false`), since several open tabs duplicated lookups.
+- Estimated values: the label read gives a quick guess (`claude`). Then `identify` mode `value` has Claude search the web (up to 3 searches, `web_search_20250305`) for that one wine and returns value, range, a note and up to 3 sources, saved as `web`. Lookups use `claude-haiku-5-5` (label reading stays on Sonnet). A lookup runs once in the background when a wine is created, from that device only; otherwise only on request ("Look up the price online instead" in a bottle's edit screen). The weekly email lists wines still on a rough price, linked to their bottle pages. Never per page visit (`AUTO_LOOKUP = false`), since several open tabs duplicated lookups.
 - A value typed on the bottle page is saved as `manual` and is never replaced by a lookup. The wine card shows "Estimated value $46 a bottle (3 sources ›)"; tapping it opens the note and the source links.
 
 ## Daily limits
@@ -121,8 +121,8 @@ Three states, picked by looking up `code` in `bottles`:
    - Take or upload a label photo. Upload it to Storage, call the `identify` function, show the returned fields in an editable form.
    - Or pick an existing wine from a search list, for a second bottle of something already in the cellar.
    - Save creates the `wines` row if needed, the `bottles` row and an `added` event.
-2. **In the cellar**: label photo, producer, name and vintage large. Below it: "Edit the details" (producer, wine, vintage, varietal, region, country, notes, and the bottle's location; see below), "Replace the photo" (retake, trimmed the same way, for every bottle of that wine), "Change the estimated value", and "Added by mistake? Remove this bottle" (first 24 hours only). One big button: "I'm opening this bottle". A "Who's opening it?" field, prefilled with the phone's owner, saved only as `opened_by`. Confirm sets `status = opened`, `opened_at`, `opened_by` and writes an `opened` event.
-3. **Opened**: "Opened Dec 12 by Alison." An Undo button puts it back in the cellar and writes `undo_open`. Undo is always available. "Edit the details" is here too.
+2. **In the cellar**: label photo, producer, name and vintage large. A pencil on the card (members) opens one edit screen: replace the photo (saved straight away, for every bottle of the wine), all the details including the estimated value (saved as `manual`), location, and a trash "Remove this bottle" link (first 24 hours only). One big button: "I'm opening this bottle". A "Who's opening it?" field, prefilled with the phone's owner, saved only as `opened_by`. Confirm sets `status = opened`, `opened_at`, `opened_by` and writes an `opened` event.
+3. **Opened**: "Opened Dec 12 by Alison." An Undo button puts it back in the cellar and writes `undo_open`. Undo is always available. The pencil works here too.
 
 Editing details (for example a vintage that is only on the back label):
 - Only producer, wine or vintage changes ask questions. If the new details match another wine, offer to move this bottle (or all bottles of this wine) there. If other bottles share the wine, ask "Just this bottle" (a new wine row, same photo) or "All N bottles".
@@ -139,6 +139,7 @@ Opening must be idempotent: update only where `status = 'in_cellar'`, so a doubl
 - "Select" turns on checkboxes (per wine row, and per bottle for wines with several), with "Select all N" for what the filters show. A bar at the bottom moves the ticked bottles to one location (`LocationPicker`), writing an `edited` event per bottle.
 - Search box plus filter chips (native pickers): Winery, Varietal, Region, Country, Vintage (NV included), Location (No location listed first when any bottle lacks one), with bottle counts; and Sort (A to Z, oldest first, most valuable, recently added). "Showing X of Y bottles" and Clear when filtering.
 - A "History" tab listing recent events.
+- Footer on every page, one line: "Back to cellar" (not on the cellar itself) • "Sign in", or a person icon and name that opens Sign out. On the cellar page owners and the admin also get a gear that opens "People who can make changes". Loading shows a spinner.
 - A box to type a sticker number and jump to `?b={code}`.
 - A "Scan a bottle" button that opens the scan view.
 

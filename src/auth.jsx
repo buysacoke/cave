@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { supabase, fetchMe, setCurrentMember, sendCode, checkCode, listMembers, addMember, removeMember, formatDate } from './lib.js'
-import { Button, ErrorNote } from './ui.jsx'
+import { Button, ErrorNote, PersonIcon, GearIcon } from './ui.jsx'
 
 const AuthContext = createContext({ member: null, ready: false })
 export const useAuth = () => useContext(AuthContext)
@@ -52,7 +52,7 @@ export function SignIn({ reason, onCancel }) {
 
   return (
     <div className="flex flex-col gap-3 rounded-2xl border-2 border-wine/40 bg-card p-5">
-      <p className="font-serif text-2xl leading-tight">Sign in {reason || 'to make changes'}</p>
+      <p className="font-serif text-2xl leading-tight">{reason ? `Sign in ${reason}` : 'Sign in'}</p>
       {!sent ? (
         <form
           className="flex flex-col gap-3"
@@ -111,11 +111,12 @@ export function SignInPrompt({ reason, big }) {
   const { signedIn } = useAuth()
   if (signedIn) return <RemovedNote />
   if (open) return <SignIn reason={reason} onCancel={() => setOpen(false)} />
+  const label = reason ? `Sign in ${reason}` : 'Sign in'
   return big ? (
-    <Button onClick={() => setOpen(true)}>Sign in {reason}</Button>
+    <Button onClick={() => setOpen(true)}>{label}</Button>
   ) : (
     <button className="text-sm text-muted underline underline-offset-4" onClick={() => setOpen(true)}>
-      Sign in {reason}
+      {label}
     </button>
   )
 }
@@ -131,33 +132,63 @@ function RemovedNote() {
   )
 }
 
-// Bottom of every page: who is signed in, sign out, and (for owners) the list of people.
-export function AccountFooter() {
+// Bottom of every page, on one line: "Back to cellar" (except on the cellar itself) and the account.
+// Signed in, the account is a person icon and name that opens Sign out; on the cellar page owners also get
+// a gear that opens the list of people who can make changes.
+export function AccountFooter({ page }) {
   const { member, signedIn, ready } = useAuth()
+  const [menu, setMenu] = useState(false)
   const [people, setPeople] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
   if (!ready) return null
+  const manager = member && (member.role === 'owner' || member.role === 'admin')
+  const dot = <span aria-hidden className="text-line">•</span>
+  const link = 'underline-offset-4 hover:underline'
   return (
-    <div className="mt-10 flex flex-col items-center gap-3 text-center text-xs text-muted">
-      {member ? (
-        <p>
-          Signed in as {member.name}.{' '}
-          {(member.role === 'owner' || member.role === 'admin') && (
-            <>
-              <button className="underline underline-offset-4" onClick={() => setPeople(!people)}>
-                {people ? 'Hide people' : 'People who can make changes'}
-              </button>{' '}
-            </>
-          )}
-          <button className="underline underline-offset-4" onClick={() => supabase.auth.signOut()}>
-            Sign out
+    <div className="mt-10 flex flex-col items-center gap-4 text-sm text-muted">
+      <div className="flex items-center gap-3">
+        {page !== 'cellar' && (
+          <>
+            <a href={import.meta.env.BASE_URL} className={link}>
+              Back to cellar
+            </a>
+            {dot}
+          </>
+        )}
+        {member ? (
+          <span className="relative">
+            <button className={`flex items-center gap-1.5 ${link}`} onClick={() => setMenu(!menu)} aria-expanded={menu}>
+              <PersonIcon className="h-4 w-4" /> {member.name}
+            </button>
+            {menu && (
+              <span className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 rounded-xl border border-line bg-card py-1 shadow-lg">
+                <button className="block px-4 py-2 whitespace-nowrap hover:bg-sand" onClick={() => supabase.auth.signOut()}>
+                  Sign out
+                </button>
+              </span>
+            )}
+          </span>
+        ) : signedIn ? null : (
+          <button className={link} onClick={() => setSigningIn(!signingIn)}>
+            Sign in
           </button>
-        </p>
-      ) : signedIn ? (
-        <RemovedNote />
-      ) : (
-        <SignInPrompt reason="to make changes" />
+        )}
+        {page === 'cellar' && manager && (
+          <>
+            {dot}
+            <button onClick={() => setPeople(!people)} aria-label="People who can make changes" title="People who can make changes" className="rounded-full p-1 hover:bg-sand">
+              <GearIcon className="h-4 w-4" />
+            </button>
+          </>
+        )}
+      </div>
+      {signedIn && !member && <RemovedNote />}
+      {signingIn && !signedIn && (
+        <div className="w-full max-w-md text-left">
+          <SignIn onCancel={() => setSigningIn(false)} />
+        </div>
       )}
-      {people && (member?.role === 'owner' || member?.role === 'admin') && <People me={member} />}
+      {people && manager && <People me={member} />}
     </div>
   )
 }

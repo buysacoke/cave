@@ -181,9 +181,6 @@ export default function Scan({ location: placeLocation }) {
       {step === 'added' && done && <AddedView done={done} onScanAnother={reset} />}
 
       {error && <ErrorNote message={error} />}
-      <a href={import.meta.env.BASE_URL} className="text-center text-sm text-muted underline underline-offset-4">
-        See the whole cellar
-      </a>
     </div>
   )
 }

@@ -59,6 +59,33 @@ export function ErrorNote({ message, onRetry }) {
   )
 }
 
+// ---- Small icons (inline SVG, inherit the text colour) ----
+const icon = (d, cls = 'h-5 w-5') => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={cls} aria-hidden>
+    {d}
+  </svg>
+)
+export const PencilIcon = ({ className }) => icon(<><path d="M4 20h4L19 9l-4-4L4 16v4z" /><path d="M13.5 6.5l4 4" /></>, className)
+export const TrashIcon = ({ className }) => icon(<><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></>, className)
+export const PersonIcon = ({ className }) => icon(<><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></>, className)
+export const GearIcon = ({ className }) =>
+  icon(
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </>,
+    className,
+  )
+export const CloseIcon = ({ className }) => icon(<path d="M6 6l12 12M18 6L6 18" />, className)
+
+export function Spinner({ className = 'py-24' }) {
+  return (
+    <div className={`flex justify-center ${className}`} role="status" aria-label="Loading">
+      <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-line border-t-wine" />
+    </div>
+  )
+}
+
 // Previous and next wine for the arrows on a bottle's page: { prev, next, pos, total } (codes), or null.
 export const WineNavContext = createContext(null)
 
@@ -72,12 +99,21 @@ function NavArrow({ code, dir }) {
   ) : null
 }
 
-export function WineCard({ wine, location }) {
+export function WineCard({ wine, location, onEdit }) {
   const nav = useContext(WineNavContext)
   const src = winePhoto(wine)
   const details = [wine?.varietal, wine?.region, wine?.country].filter(Boolean).join(', ')
   return (
-    <div className="wine-card overflow-hidden rounded-2xl border border-line bg-card md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+    <div className="wine-card relative overflow-hidden rounded-2xl border border-line bg-card md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      {onEdit && (
+        <button
+          onClick={onEdit}
+          aria-label="Edit this bottle"
+          className="absolute top-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-card/85 text-ink shadow-md backdrop-blur transition active:scale-95 md:border md:border-line md:shadow-none"
+        >
+          <PencilIcon className="h-5 w-5" />
+        </button>
+      )}
       {(src || nav) && (
         <div className="relative isolate flex min-h-16 items-center justify-center overflow-hidden bg-[#2b2421]">
           {src && (

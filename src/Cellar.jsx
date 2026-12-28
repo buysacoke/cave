@@ -404,24 +404,6 @@ export default function Cellar() {
   const total = inCellarBottles.length
   const valued = inCellarBottles.filter((b) => b.wine?.est_value != null)
   const totalValue = valued.reduce((sum, b) => sum + Number(b.wine.est_value), 0)
-  // Wines whose price hasn't been looked up online yet (rough guesses from the label).
-  const unchecked = useMemo(
-    () => [...new Map(inCellarBottles.map((b) => [b.wine_id, b.wine])).values()].filter(needsLookup),
-    [inCellarBottles],
-  )
-  const [checkedCount, setCheckedCount] = useState(0)
-  async function checkPrices() {
-    setValuing(true)
-    setCheckedCount(0)
-    await upgradeValues(unchecked, {
-      max: 25,
-      onUpdate: (w) => {
-        setCheckedCount((n) => n + 1)
-        setBottles((bs) => bs.map((b) => (b.wine_id === w.id ? { ...b, wine: { ...b.wine, ...w } } : b)))
-      },
-    })
-    setValuing(false)
-  }
   const filtering = query.trim() || Object.values(filters).some(Boolean)
 
   function goToSticker(e) {
@@ -444,11 +426,6 @@ export default function Cellar() {
               about {formatMoney(totalValue)}
               {valued.length < total ? `, ${total - valued.length} not valued` : ''}
             </p>
-          )}
-          {member && unchecked.length > 0 && (
-            <button className="text-sm text-muted underline underline-offset-4" disabled={valuing} onClick={checkPrices}>
-              {valuing ? `Checking prices online (${checkedCount} of ${unchecked.length})…` : `Check ${unchecked.length} ${unchecked.length === 1 ? 'price' : 'prices'} online`}
-            </button>
           )}
         </div>
         <div className="flex items-center gap-2">

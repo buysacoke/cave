@@ -35,7 +35,7 @@ import { MembersOnly, useAuth } from './auth.jsx'
 // On computers the wine card spans the page and everything else in a section stays phone width, centred.
 const WIDE = 'wide flex flex-col gap-5 md:[&>*:not(.wine-card)]:mx-auto md:[&>*:not(.wine-card)]:w-full md:[&>*:not(.wine-card)]:max-w-xl'
 
-import { WineNavContext, Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, LocationPicker, EMPTY_WINE, addTo } from './ui.jsx'
+import { WineNavContext, Spinner, TrashIcon, CloseIcon, Button, Header, Field, ErrorNote, WineCard, WineFields, PhotoPicker, Tabs, DuplicateNotice, LocationPicker, EMPTY_WINE, addTo } from './ui.jsx'
 
 export default function Sticker({ code }) {
   const [bottle, setBottle] = useState(undefined) // undefined = loading, null = unused sticker
@@ -65,7 +65,7 @@ export default function Sticker({ code }) {
         <Header code={code} />
       </div>
       {error && <ErrorNote message={error} onRetry={load} />}
-      {!error && bottle === undefined && <p className="text-muted">Looking up sticker {code}…</p>}
+      {!error && bottle === undefined && <Spinner />}
       {!error && bottle === null && <UnusedNote code={code} />}
       {!error && bottle === null && (
         <MembersOnly reason="to add a bottle">
@@ -74,9 +74,6 @@ export default function Sticker({ code }) {
       )}
       {!error && bottle?.status === 'in_cellar' && <InCellar bottle={bottle} onChanged={load} />}
       {!error && bottle?.status === 'opened' && <Opened bottle={bottle} onChanged={load} />}
-      <a href={import.meta.env.BASE_URL} className="text-center text-sm text-muted underline underline-offset-4">
-        See the whole cellar
-      </a>
     </div>
     </WineNavContext.Provider>
   )
@@ -156,6 +153,7 @@ function InCellar(props) {
 }
 
 function InCellarEditable({ bottle, onChanged }) {
+  const [editing, setEditing] = useState(false)
   const [who, setWho] = useState(phoneUser())
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -175,8 +173,12 @@ function InCellarEditable({ bottle, onChanged }) {
 
   return (
     <div className={WIDE}>
-      <WineCard wine={bottle.wine} location={bottle.location} />
-      {!confirming ? (
+      {editing ? (
+        <BottleEditor bottle={bottle} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged() }} />
+      ) : (
+        <WineCard wine={bottle.wine} location={bottle.location} onEdit={() => setEditing(true)} />
+      )}
+      {editing ? null : !confirming ? (
         <Button onClick={() => setConfirming(true)}>I'm opening this bottle</Button>
       ) : (
         <div className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-5">
@@ -194,60 +196,49 @@ function InCellarEditable({ bottle, onChanged }) {
           </button>
         </div>
       )}
-      <div className="flex flex-col items-center gap-3">
-        <DetailsEditor bottle={bottle} onSaved={onChanged} />
-        <PhotoReplacer wine={bottle.wine} onSaved={onChanged} />
-        <ValueEditor wine={bottle.wine} onSaved={onChanged} />
-        <PriceLookup wine={bottle.wine} onSaved={onChanged} />
-        <RemoveLink bottle={bottle} onRemoved={onChanged} />
-      </div>
       {error && <ErrorNote message={error} />}
     </div>
   )
 }
 
-// Fix the producer, wine, vintage and so on after a bottle was saved (for example a vintage that is
-// only on the back label), and the bottle's location.
-function DetailsEditor({ bottle, onSaved }) {
+// One place to change a bottle: photo, details, estimated value, location, and removing it if it was added
+// by mistake. Producer, wine or vintage changes may ask whether they apply to other bottles of the wine.
+function BottleEditor({ bottle, onClose, onSaved }) {
   const wine = bottle.wine
   const inCellar = bottle.status === 'in_cellar'
-  const [open, setOpen] = useState(false)
-  const [form, setForm] = useState(() => fieldsFrom(wine || {}))
+  const startValue = wine?.est_value != null ? String(Number(wine.est_value)) : ''
+  const [form, setForm] = useState(() => ({ ...fieldsFrom(wine || {}), est_value: startValue }))
   const [location, setLocation] = useState(bottle.location || '')
   const [others, setOthers] = useState(0)
-  const [step, setStep] = useState('edit') // edit | dupe | scope
+  const [step, setStep] = useState('edit') // edit | dupe | scope | remove
   const [existing, setExisting] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   if (!wine) return null
 
-  const start = () => {
-    setForm(fieldsFrom(wine))
-    setLocation(bottle.location || '')
-    setStep('edit')
-    setError(null)
-    setOpen(true)
-  }
-
+  // fn saves the details and returns the id of the wine the bottle ends up on; then value and location follow.
   async function run(fn) {
     setBusy(true)
     setError(null)
     try {
-      await fn()
+      const wineId = (await fn()) || wine.id
+      if ((form.est_value || '').trim() !== startValue) await setValueByHand(wineId, form.est_value)
       if (inCellar && (location || '') !== (bottle.location || '')) await setBottleLocation(bottle.code, location)
-      setOpen(false)
       onSaved()
     } catch (err) {
       setError(err.message)
+      setBusy(false)
     }
-    setBusy(false)
   }
+  const saveAll = () => run(async () => (await updateWineDetails(wine, form, bottle.code), wine.id))
+  const split = () => run(async () => (await splitBottle(wine, form, bottle.code)).id)
+  const moveTo = (all) =>
+    run(async () => (await moveBottles({ code: bottle.code, fromWineId: wine.id, toWineId: existing.id, all }), existing.id))
 
   async function save() {
     if (!form.producer?.trim() && !form.name?.trim()) return setError('Give it at least a producer or a wine name.')
-    if (form.vintage && !/^\d{4}$/.test(form.vintage.trim())) return setError('Vintage should be a year, like 2019, or empty for NV.')
-    const identity = changesIdentity(wine, form)
-    if (identity) {
+    if (form.vintage && !/^\d{4}$/.test(String(form.vintage).trim())) return setError('Vintage should be a year, like 2019, or empty for NV.')
+    if (changesIdentity(wine, form)) {
       setBusy(true)
       let found, n
       try {
@@ -264,26 +255,15 @@ function DetailsEditor({ bottle, onSaved }) {
       }
       if (n > 0) return setStep('scope')
     }
-    run(() => updateWineDetails(wine, form, bottle.code))
-  }
-
-  const keepSeparate = () => (others > 0 ? setStep('scope') : run(() => updateWineDetails(wine, form, bottle.code)))
-
-  if (!open) {
-    return (
-      <button className="text-sm text-muted underline underline-offset-4" onClick={start}>
-        Edit the details
-      </button>
-    )
+    saveAll()
   }
 
   const card = 'flex w-full flex-col gap-3 rounded-2xl border border-line bg-card p-5'
-  const cancel = (
-    <button className="text-sm text-muted underline underline-offset-4" onClick={() => (step === 'edit' ? setOpen(false) : setStep('edit'))}>
-      {step === 'edit' ? 'Cancel' : 'Back'}
+  const back = (
+    <button className="text-sm text-muted underline underline-offset-4" onClick={() => setStep('edit')}>
+      Back
     </button>
   )
-  const newTitle = `${wineTitle(form)} ${form.vintage || 'NV'}`
 
   if (step === 'dupe') {
     return (
@@ -293,22 +273,18 @@ function DetailsEditor({ bottle, onSaved }) {
           {wineTitle(existing)} {existing.vintage || 'NV'} is already in Cave
           {existing.inCellar ? `, with ${existing.inCellar} in the cellar` : ''}. Move this bottle there?
         </p>
-        <Button disabled={busy} onClick={() => run(() => moveBottles({ code: bottle.code, toWineId: existing.id }))}>
+        <Button disabled={busy} onClick={() => moveTo(false)}>
           Move this bottle there
         </Button>
         {others > 0 && (
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={() => run(() => moveBottles({ code: bottle.code, fromWineId: wine.id, toWineId: existing.id, all: true }))}
-          >
+          <Button variant="ghost" disabled={busy} onClick={() => moveTo(true)}>
             Move all {others + 1} bottles of this wine there
           </Button>
         )}
-        <Button variant="ghost" disabled={busy} onClick={keepSeparate}>
+        <Button variant="ghost" disabled={busy} onClick={() => (others > 0 ? setStep('scope') : saveAll())}>
           It's a different wine, keep it separate
         </Button>
-        {cancel}
+        {back}
         {error && <ErrorNote message={error} />}
       </div>
     )
@@ -319,81 +295,135 @@ function DetailsEditor({ bottle, onSaved }) {
       <div className={card}>
         <p className="font-serif text-2xl leading-tight">Just this bottle, or all of them?</p>
         <p className="text-muted">
-          {others === 1 ? 'One other bottle shares' : `${others} other bottles share`} these details. Should they all become {newTitle}?
+          {others === 1 ? 'One other bottle shares' : `${others} other bottles share`} these details. Should they all become{' '}
+          {wineTitle(form)} {form.vintage || 'NV'}?
         </p>
-        <Button disabled={busy} onClick={() => run(() => splitBottle(wine, form, bottle.code))}>
+        <Button disabled={busy} onClick={split}>
           Just this bottle (No. {bottle.code})
         </Button>
-        <Button variant="ghost" disabled={busy} onClick={() => run(() => updateWineDetails(wine, form, bottle.code))}>
+        <Button variant="ghost" disabled={busy} onClick={saveAll}>
           All {others + 1} bottles
         </Button>
-        {cancel}
+        {back}
         {error && <ErrorNote message={error} />}
       </div>
     )
   }
 
+  if (step === 'remove') {
+    return (
+      <div className={card}>
+        <p className="font-serif text-2xl leading-tight">Remove No. {bottle.code}?</p>
+        <p className="text-muted">This deletes it from the cellar completely. Use it only for a bottle added by mistake. To record drinking it, use "I'm opening this bottle" instead.</p>
+        <Button
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            try {
+              await removeBottle(bottle.code)
+              if (hasSticker(bottle.code)) onSaved()
+              else window.location.href = import.meta.env.BASE_URL
+            } catch (err) {
+              setError(err.message)
+              setBusy(false)
+            }
+          }}
+        >
+          Yes, remove it
+        </Button>
+        {back}
+        {error && <ErrorNote message={error} />}
+      </div>
+    )
+  }
+
+  const recent = Date.now() - new Date(bottle.added_at).getTime() < 24 * 3600 * 1000
   return (
     <div className={card}>
-      <WineFields form={form} setForm={setForm} withValue={false} />
-      <p className="text-xs text-muted">If the vintage isn't on the front label, it's often on the back. Leave it empty for NV.</p>
+      <div className="flex items-center justify-between">
+        <p className="font-serif text-2xl leading-tight">Edit No. {bottle.code}</p>
+        <button onClick={onClose} aria-label="Close" className="-mr-1 rounded-full p-1.5 text-muted hover:bg-sand">
+          <CloseIcon />
+        </button>
+      </div>
+      <PhotoSection wine={wine} onReplaced={onSaved} />
+      <WineFields form={form} setForm={setForm} />
+      <p className="-mt-1 text-xs text-muted">
+        Vintage missing from the front label? It's often on the back. Leave it empty for NV. A value you type here is kept
+        and never replaced by an online lookup.
+      </p>
+      <PriceLookup wine={wine} onDone={onSaved} />
       {inCellar && <LocationPicker value={location} onChange={setLocation} label="Where is it?" remember={false} />}
       <Button onClick={save} disabled={busy}>
         {busy ? 'Saving…' : 'Save changes'}
       </Button>
-      {cancel}
+      <div className="flex items-center justify-between pt-1 text-sm">
+        <button className="text-muted underline underline-offset-4" onClick={onClose}>
+          Cancel
+        </button>
+        {inCellar && recent && (
+          <button className="flex items-center gap-1.5 text-muted hover:text-wine" onClick={() => setStep('remove')}>
+            <TrashIcon className="h-4 w-4" /> Remove this bottle
+          </button>
+        )}
+      </div>
       {error && <ErrorNote message={error} />}
     </div>
   )
 }
 
-function PhotoReplacer({ wine, onSaved }) {
-  const [open, setOpen] = useState(false)
+// The photo, with a way to retake it. A new photo is saved straight away, for every bottle of this wine.
+function PhotoSection({ wine, onReplaced }) {
+  const [picking, setPicking] = useState(false)
   const [status, setStatus] = useState(null)
   const [error, setError] = useState(null)
-  if (!wine) return null
-  if (!open) {
-    return (
-      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setOpen(true)}>
-        Replace the photo
-      </button>
-    )
-  }
+  const src = winePhoto(wine)
   return (
-    <div className="flex w-full flex-col gap-3 rounded-2xl border border-line bg-card p-5">
-      <PhotoPicker
-        prompt="Take a new photo"
-        hint="Front label, whole bottle in the frame"
-        disabled={!!status}
-        onFile={async (file) => {
-          setError(null)
-          try {
-            await replacePhoto(wine, file, setStatus)
-            setStatus(null)
-            setOpen(false)
-            onSaved()
-          } catch (err) {
-            setStatus(null)
-            setError(err.message)
-          }
-        }}
-      />
-      {status && <p className="text-center text-muted">{status}</p>}
-      <p className="text-xs text-muted">This replaces the photo for every bottle of this wine.</p>
-      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setOpen(false)}>
-        Cancel
-      </button>
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-3">
+        {src ? <img src={src} alt="" className="h-20 w-14 rounded-lg bg-sand object-cover" /> : <span className="h-20 w-14 rounded-lg bg-sand" />}
+        {!picking && (
+          <button className="text-sm text-muted underline underline-offset-4" onClick={() => setPicking(true)}>
+            Replace the photo
+          </button>
+        )}
+      </div>
+      {picking && (
+        <>
+          <PhotoPicker
+            prompt="Take a new photo"
+            hint="Front label, whole bottle in the frame. Saves right away, for every bottle of this wine."
+            disabled={!!status}
+            onFile={async (file) => {
+              setError(null)
+              try {
+                await replacePhoto(wine, file, setStatus)
+                onReplaced()
+              } catch (err) {
+                setStatus(null)
+                setError(err.message)
+              }
+            }}
+          />
+          {status && <p className="text-center text-muted">{status}</p>}
+          {!status && (
+            <button className="text-sm text-muted underline underline-offset-4" onClick={() => setPicking(false)}>
+              Keep the current photo
+            </button>
+          )}
+        </>
+      )}
       {error && <ErrorNote message={error} />}
     </div>
   )
 }
 
-function PriceLookup({ wine, onSaved }) {
+function PriceLookup({ wine, onDone }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  if (!wine || !needsLookup(wine)) return null
+  if (!needsLookup(wine)) return null
   return (
-    <>
+    <div className="-mt-1">
       <button
         className="text-sm text-muted underline underline-offset-4"
         disabled={busy}
@@ -402,88 +432,14 @@ function PriceLookup({ wine, onSaved }) {
           setError(null)
           try {
             await lookUpValue(wine)
-            onSaved()
+            onDone()
           } catch (err) {
             setError(err.message)
-          }
-          setBusy(false)
-        }}
-      >
-        {busy ? 'Looking up the price online…' : 'Look up the price online'}
-      </button>
-      {error && <ErrorNote message={error} />}
-    </>
-  )
-}
-
-function ValueEditor({ wine, onSaved }) {
-  const [editing, setEditing] = useState(false)
-  const [value, setValue] = useState(wine?.est_value != null ? String(wine.est_value) : '')
-  const [error, setError] = useState(null)
-  if (!wine) return null
-  if (!editing) {
-    return (
-      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setEditing(true)}>
-        Change the estimated value
-      </button>
-    )
-  }
-  return (
-    <div className="flex w-full flex-col gap-3 rounded-2xl border border-line bg-card p-5">
-      <Field label="Value per bottle ($)" value={value} onChange={setValue} inputMode="decimal" placeholder="45" />
-      <p className="text-xs text-muted">This replaces the online estimate for every bottle of this wine. Leave it empty to clear it.</p>
-      <Button
-        onClick={async () => {
-          try {
-            await setValueByHand(wine.id, value)
-            setEditing(false)
-            onSaved()
-          } catch (err) {
-            setError(err.message)
+            setBusy(false)
           }
         }}
       >
-        Save value
-      </Button>
-      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setEditing(false)}>
-        Cancel
-      </button>
-      {error && <ErrorNote message={error} />}
-    </div>
-  )
-}
-
-function RemoveLink({ bottle, onRemoved }) {
-  const [asking, setAsking] = useState(false)
-  const [error, setError] = useState(null)
-  const recent = Date.now() - new Date(bottle.added_at).getTime() < 24 * 3600 * 1000
-  if (!recent) return null
-  if (!asking) {
-    return (
-      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setAsking(true)}>
-        Added by mistake? Remove this bottle
-      </button>
-    )
-  }
-  return (
-    <div className="flex w-full flex-col gap-3 rounded-2xl border border-line bg-card p-5">
-      <p>Remove No. {bottle.code} from the cellar completely? Use this only for a bottle that was added by mistake.</p>
-      <Button
-        variant="ghost"
-        onClick={async () => {
-          try {
-            await removeBottle(bottle.code)
-            if (hasSticker(bottle.code)) onRemoved()
-            else window.location.href = import.meta.env.BASE_URL
-          } catch (err) {
-            setError(err.message)
-          }
-        }}
-      >
-        Yes, remove it
-      </Button>
-      <button className="text-sm text-muted underline underline-offset-4" onClick={() => setAsking(false)}>
-        Cancel
+        {busy ? 'Looking up the price online…' : 'Look up the price online instead'}
       </button>
       {error && <ErrorNote message={error} />}
     </div>
@@ -491,6 +447,8 @@ function RemoveLink({ bottle, onRemoved }) {
 }
 
 function Opened({ bottle, onChanged }) {
+  const { member } = useAuth()
+  const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
@@ -507,7 +465,11 @@ function Opened({ bottle, onChanged }) {
 
   return (
     <div className={WIDE}>
-      <WineCard wine={bottle.wine} />
+      {editing ? (
+        <BottleEditor bottle={bottle} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged() }} />
+      ) : (
+        <WineCard wine={bottle.wine} onEdit={member ? () => setEditing(true) : null} />
+      )}
       <div className="rounded-2xl border border-line bg-card p-5 text-center">
         <p className="font-serif text-2xl">Enjoy it.</p>
         <p className="mt-1 text-muted">
@@ -519,9 +481,6 @@ function Opened({ bottle, onChanged }) {
         <Button variant="ghost" onClick={undo} disabled={busy}>
           {busy ? 'Undoing…' : 'Undo, put it back in the cellar'}
         </Button>
-        <div className="flex flex-col items-center">
-          <DetailsEditor bottle={bottle} onSaved={onChanged} />
-        </div>
       </MembersOnly>
       {error && <ErrorNote message={error} />}
     </div>

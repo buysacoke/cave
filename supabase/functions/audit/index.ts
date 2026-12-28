@@ -15,7 +15,7 @@ function adminKey(): string {
   return keys.default ?? Object.values(keys)[0] ?? ''
 }
 
-type Wine = { id: string; producer: string | null; name: string | null; vintage: number | null; est_value: number | null }
+type Wine = { id: string; producer: string | null; name: string | null; vintage: number | null; est_value: number | null; est_value_source: string | null }
 type Bottle = {
   code: string
   wine_id: string
@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
   const todayPacific = new Date().toLocaleDateString('en-CA', { timeZone: TZ })
 
   const [b, e, o] = await Promise.all([
-    db.from('bottles').select('*, wine:wines(id, producer, name, vintage, est_value)'),
+    db.from('bottles').select('*, wine:wines(id, producer, name, vintage, est_value, est_value_source)'),
     db.from('events').select('*').gte('at', weekAgo).order('at'),
     db.from('events').select('code').eq('kind', 'opened'),
   ])
@@ -64,6 +64,12 @@ Deno.serve(async (req) => {
     if (x.status === 'opened' && !openedCodes.has(x.code)) problems.push(`No. ${x.code} is opened but has no "opened" entry in the history.`)
   }
   const noLocation = inCellar.filter((x) => !x.location?.trim())
+  // Wines whose online price lookup never ran or failed: still a rough guess from the label (or no value).
+  const roughPrice = new Map<string, Bottle>()
+  for (const x of inCellar) {
+    const src = x.wine?.est_value_source
+    if (x.wine && src !== 'web' && src !== 'manual' && !roughPrice.has(x.wine_id)) roughPrice.set(x.wine_id, x)
+  }
   const count = (kind: string) => week.filter((x) => x.kind === kind).length
 
   const wineFor = new Map(all.map((x) => [x.code, x.wine]))
@@ -93,6 +99,7 @@ Deno.serve(async (req) => {
 ${[...byPlace].sort((a, z) => z[1] - a[1]).map(([p, n]) => `${esc(p)}: ${n}`).join(', ')}</p>
 ${problems.length ? `<h3 style="color:#b00020">Look at this</h3><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : '<p>All checks passed.</p>'}
 ${noLocation.length ? `<p>${noLocation.length} ${noLocation.length === 1 ? 'bottle has' : 'bottles have'} no location. Filter by "No location" in Cave to fix.</p>` : ''}
+${roughPrice.size ? `<p>${roughPrice.size === 1 ? 'One wine has' : `${roughPrice.size} wines have`} only a rough price, because the online lookup didn't run or failed. Open one, tap the pencil, then "Look up the price online instead":</p><ul>${[...roughPrice.values()].map((x) => `<li><a href="https://buysacoke.com/cave/?b=${x.code}">${esc(title(x.wine))}${x.wine?.vintage ? ` ${x.wine.vintage}` : ''}</a></li>`).join('')}</ul>` : ''}
 <h3>Last 7 days</h3>
 <p>${count('added')} added, ${count('opened')} opened, ${count('undo_open')} put back, ${count('edited')} edits.</p>
 <ul>${week.map(eventLine).join('') || '<li>No activity</li>'}</ul>
