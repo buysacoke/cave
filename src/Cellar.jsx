@@ -17,12 +17,25 @@ const FILTERS = [
 const NONE = '__none__'
 const optionLabel = (key, v) => (v === NONE ? (key === 'location' ? 'No location' : 'Not set') : v)
 
+// Sorts are "key:direction". Clicking a table heading sorts by it; clicking again flips the order.
 const SORTS = [
-  ['name', 'A to Z'],
-  ['vintage', 'Oldest first'],
-  ['value', 'Most valuable'],
-  ['added', 'Recently added'],
+  ['name:asc', 'A to Z', 'A to Z'],
+  ['name:desc', 'Z to A', 'Z to A'],
+  ['number:asc', 'Bottle number, low to high', 'No. ▴'],
+  ['number:desc', 'Bottle number, high to low', 'No. ▾'],
+  ['vintage:asc', 'Oldest vintage', 'Oldest'],
+  ['vintage:desc', 'Newest vintage', 'Newest'],
+  ['value:desc', 'Most valuable', 'Priciest'],
+  ['value:asc', 'Least valuable', 'Cheapest'],
+  ['added:desc', 'Recently added', 'Recent'],
+  ['added:asc', 'First added', 'First added'],
 ]
+const FIRST_DIR = { name: 'asc', number: 'asc', vintage: 'asc', value: 'desc', added: 'desc' }
+const lowestCode = (bottles) => Math.min(...bottles.map((b) => Number(b.code)))
+const codeLabel = (bottles) => {
+  const sorted = bottles.map((b) => b.code).sort((a, z) => Number(a) - Number(z))
+  return sorted.length > 1 ? `${sorted[0]} +${sorted.length - 1}` : sorted[0]
+}
 
 // A filter pill with a native picker laid over it, so the phone shows its own list.
 function Chip({ label, value, active, children }) {
@@ -51,12 +64,17 @@ function Thumb({ wine, size = 'h-[4.5rem] w-14' }) {
 
 // Wide screens: one table row per wine, sortable by clicking a column heading.
 function CellarTable({ groups, open, setOpen, selectable, selected, onSelect, onSelectAll, allSelected, someSelected, sort, setSort }) {
+  const [sortKey, sortDir] = sort.split(':')
   const head = (label, key, cls = '') => (
     <th className={`px-3 py-2 text-left font-semibold ${cls}`}>
       {key ? (
-        <button className={`inline-flex items-center gap-1 tracking-wide uppercase ${sort === key ? 'text-ink' : ''}`} onClick={() => setSort(key)}>
+        <button
+          className={`inline-flex items-center gap-1 tracking-wide uppercase ${sortKey === key ? 'text-ink' : ''}`}
+          onClick={() => setSort(sortKey === key ? `${key}:${sortDir === 'asc' ? 'desc' : 'asc'}` : `${key}:${FIRST_DIR[key]}`)}
+          title={sortKey === key ? 'Click to reverse' : 'Sort by this'}
+        >
           {label}
-          {sort === key && <span aria-hidden>▾</span>}
+          {sortKey === key && <span aria-hidden>{sortDir === 'asc' ? '▴' : '▾'}</span>}
         </button>
       ) : (
         label
@@ -77,6 +95,7 @@ function CellarTable({ groups, open, setOpen, selectable, selected, onSelect, on
               </th>
             )}
             <th className="w-14" />
+            {head('No.', 'number')}
             {head('Wine', 'name')}
             {head('Vintage', 'vintage')}
             {head('Varietal')}
@@ -110,6 +129,7 @@ function CellarTable({ groups, open, setOpen, selectable, selected, onSelect, on
                 <td className="py-1 pl-3">
                   <Thumb wine={wine} size="h-[3.75rem] w-12" />
                 </td>
+                <td className="px-3 font-semibold whitespace-nowrap text-wine tabular-nums">{codeLabel(bottles)}</td>
                 <td className="px-3 py-2">
                   <span className="font-serif text-lg leading-tight">{wineTitle(wine)}</span>
                 </td>
@@ -152,9 +172,9 @@ function CellarTable({ groups, open, setOpen, selectable, selected, onSelect, on
                         </td>
                       )}
                       <td />
-                      <td className="px-3 py-1.5" colSpan={4}>
-                        <span className="font-semibold text-wine">No. {b.code}</span>
-                        {!hasSticker(b.code) && <span className="text-muted"> (no sticker)</span>}
+                      <td className="px-3 py-1.5 font-semibold text-wine tabular-nums">{b.code}</td>
+                      <td className="px-3 py-1.5 text-muted" colSpan={4}>
+                        {!hasSticker(b.code) && 'no sticker'}
                       </td>
                       <td className="px-3 whitespace-nowrap text-muted">{b.location || <em>No location</em>}</td>
                       <td colSpan={2} />
@@ -194,17 +214,18 @@ function WineRow({ group: { wine, bottles }, open, onToggle, selecting, selected
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2 font-serif text-lg leading-tight">{wineTitle(wine)}</span>
         <span className="block truncate text-sm text-muted">{meta}</span>
-        {wine?.est_value != null && (
-          <span className="block text-xs text-muted">
-            {wine.est_value_source === 'claude' ? '~' : ''}
-            {formatMoney(wine.est_value)}
-            {!single ? ` each, ${formatMoney(wine.est_value * bottles.length)} total` : ''}
-            {single && bottles[0].location ? `, ${bottles[0].location}` : ''}
-          </span>
-        )}
-        {wine?.est_value == null && single && bottles[0].location && (
-          <span className="block text-xs text-muted">{bottles[0].location}</span>
-        )}
+        <span className="block text-xs text-muted">
+          <span className="font-semibold text-wine tabular-nums">No. {codeLabel(bottles)}</span>
+          {wine?.est_value != null && (
+            <>
+              {', '}
+              {wine.est_value_source === 'claude' ? '~' : ''}
+              {formatMoney(wine.est_value)}
+              {!single ? ' each' : ''}
+            </>
+          )}
+          {single && bottles[0].location ? `, ${bottles[0].location}` : ''}
+        </span>
       </span>
     </>
   )
@@ -380,7 +401,7 @@ export default function Cellar() {
     }
   }
   const [filters, setFilters] = useState({})
-  const [sort, setSort] = useState('name')
+  const [sort, setSort] = useState('name:asc')
   const setFilter = (key) => (v) => setFilters((f) => ({ ...f, [key]: v }))
   const inCellarBottles = useMemo(() => (bottles || []).filter((b) => b.status === 'in_cellar'), [bottles])
 
@@ -428,13 +449,17 @@ export default function Cellar() {
       byWine.set(b.wine_id, g)
     }
     const latest = (g) => Math.max(...g.bottles.map((b) => new Date(b.added_at).getTime()))
+    const name = (a, b) => wineTitle(a.wine).localeCompare(wineTitle(b.wine))
     const by = {
-      name: (a, b) => wineTitle(a.wine).localeCompare(wineTitle(b.wine)),
-      vintage: (a, b) => (a.wine?.vintage || 9999) - (b.wine?.vintage || 9999) || by.name(a, b),
-      value: (a, b) => (Number(b.wine?.est_value) || 0) - (Number(a.wine?.est_value) || 0) || by.name(a, b),
-      added: (a, b) => latest(b) - latest(a),
+      name,
+      number: (a, b) => lowestCode(a.bottles) - lowestCode(b.bottles),
+      vintage: (a, b) => (a.wine?.vintage || 9999) - (b.wine?.vintage || 9999),
+      value: (a, b) => (Number(a.wine?.est_value) || 0) - (Number(b.wine?.est_value) || 0),
+      added: (a, b) => latest(a) - latest(b),
     }
-    return [...byWine.values()].sort(by[sort])
+    const [key, dir] = sort.split(':')
+    const sign = dir === 'desc' ? -1 : 1
+    return [...byWine.values()].sort((a, b) => sign * (by[key] || name)(a, b) || name(a, b))
   }, [shown, sort])
 
   const bottleByCode = useMemo(() => new Map((bottles || []).map((b) => [b.code, b])), [bottles])
@@ -521,7 +546,7 @@ export default function Cellar() {
             className="w-full rounded-xl border border-line bg-card px-3 py-2.5 outline-none focus:border-wine lg:w-80 lg:shrink-0"
           />
           <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-            <Chip label="Sort" value={SORTS.find((x) => x[0] === sort)[1]} active={sort !== 'name'}>
+            <Chip label="Sort" value={SORTS.find((x) => x[0] === sort)?.[2]} active={sort !== 'name:asc'}>
               <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
                 {SORTS.map(([v, l]) => (
                   <option key={v} value={v}>
