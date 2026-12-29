@@ -1,13 +1,15 @@
 """Make the plain and faded versions of label photos that don't have them yet.
 
 Run by .github/workflows/photo-styles.yml. Needs SUPABASE_URL and SUPABASE_SERVICE_KEY.
-A wine is (re)processed when its label_photo_path differs from styled_from, so a replaced photo gets new styles.
+A wine is (re)processed when its label_photo_path differs from styled_from, so a replaced photo gets new styles,
+or when its styled files are from an older VERSION of the styles (new file names, so no cached old copy shows).
 """
 import io, json, os, sys, urllib.request
 
 URL = os.environ["SUPABASE_URL"].rstrip("/")
 KEY = os.environ["SUPABASE_SERVICE_KEY"]
 MAX = int(os.environ.get("MAX_PHOTOS", "60"))
+VERSION = 2  # bump to restyle every photo
 HEAD = {"apikey": KEY, "Authorization": f"Bearer {KEY}"}
 
 
@@ -19,8 +21,9 @@ def call(method, path, body=None, headers=None, raw=False):
 
 
 def todo():
-    rows = call("GET", "/rest/v1/wines?select=id,label_photo_path,styled_from&label_photo_path=not.is.null")
-    return [w for w in rows if w["label_photo_path"] != w.get("styled_from")]
+    rows = call("GET", "/rest/v1/wines?select=id,label_photo_path,styled_from,photo_faded_path&label_photo_path=not.is.null")
+    current = lambda w: (w.get("photo_faded_path") or "").endswith(f"-v{VERSION}.jpg")
+    return [w for w in rows if w["label_photo_path"] != w.get("styled_from") or not current(w)]
 
 
 def jpeg(img):
@@ -50,7 +53,7 @@ def main():
             stem = "styled/" + src.rsplit(".", 1)[0]
             paths = {}
             for name, out in (("plain", plain), ("faded", faded)):
-                path = f"{stem}-{name}.jpg"
+                path = f"{stem}-{name}-v{VERSION}.jpg"
                 call("POST", f"/storage/v1/object/labels/{path}", jpeg(out), {"Content-Type": "image/jpeg", "x-upsert": "true"})
                 paths[name] = path
             call(
