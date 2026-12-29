@@ -21,3 +21,14 @@ body {
   font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;
 }
+
+@keyframes cave-scan {
+  from { top: -4rem; }
+  to { top: 100%; }
+}
+.cave-scan-line {
+  animation: cave-scan 1.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cave-scan-line { display: none; }
+}

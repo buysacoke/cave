@@ -107,6 +107,7 @@ One single-page app. If the URL has `?b=`, show the sticker view. If it has `?sc
 Photo path for bottles with no sticker, or people who don't scan stickers.
 
 - The start screen's headline is the action ("Take a photo of the bottle"), with three short numbered steps below it: photo, Cave finds it, then choose opening or adding.
+- While a photo is being read, the start screen is replaced by "Looking up this bottle": the photo itself with a sweeping highlight, a spinner and the current step, so it's clear to wait.
 - If the photo shows a Cave sticker's QR code, the phone decodes it (jsQR, no Claude call) and jumps to `?b={code}`.
 - Take a label photo. `identify` runs in `match` mode: it gets the cellar's wine list and says which wine this is (same producer, wine and vintage), or none.
 - Match: show the wine, how many bottles are in the cellar, and "I'm opening this bottle" (prefers a bottle with no sticker, with a picker when there are several), or "I'm adding another bottle of this".

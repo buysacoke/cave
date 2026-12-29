@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   supabase,
   wineTitle,
@@ -31,6 +31,9 @@ export default function Scan({ location: placeLocation }) {
   const [form, setForm] = useState(EMPTY_WINE)
   const [location, setLocation] = useState(placeLocation || rememberedLocation())
   const [done, setDone] = useState(null) // { code, wine }
+  const [preview, setPreview] = useState(null) // the photo being read, shown while waiting
+
+  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview])
 
   function reset() {
     setStep('start')
@@ -57,6 +60,7 @@ export default function Scan({ location: placeLocation }) {
 
   async function onFile(file) {
     reset()
+    setPreview(URL.createObjectURL(file))
     setStep('reading')
     try {
       setStatus('Looking at the photo…')
@@ -85,6 +89,7 @@ export default function Scan({ location: placeLocation }) {
       setStep('start')
     }
     setStatus(null)
+    setPreview(null)
   }
 
   return (
@@ -94,7 +99,9 @@ export default function Scan({ location: placeLocation }) {
         <p className="-mt-3 text-xs font-semibold tracking-[0.16em] text-muted uppercase">{placeLocation}</p>
       )}
 
-      {(step === 'start' || step === 'reading') && (
+      {step === 'reading' && <Reading preview={preview} status={status} />}
+
+      {step === 'start' && (
         <div className="flex flex-col gap-4">
           <div>
             <p className="font-serif text-3xl leading-tight">Take a photo of the bottle</p>
@@ -108,10 +115,8 @@ export default function Scan({ location: placeLocation }) {
               prompt="Take a photo"
               hint="Of the front label, or of the Cave sticker"
               onFile={onFile}
-              disabled={step === 'reading'}
             />
           </MembersOnly>
-          {status && <p className="text-center text-muted">{status}</p>}
           <ol className="flex flex-col gap-2 text-sm text-muted">
             {[
               'Photograph the front label. If the bottle has a numbered Cave sticker, a photo of the sticker works too.',
@@ -438,6 +443,31 @@ function AddedView({ done, onScanAnother }) {
         Added by mistake? Remove it
       </button>
       {error && <ErrorNote message={error} />}
+    </div>
+  )
+}
+
+// Shown while a photo is being read: the photo itself with a sweeping line, so it's clear Cave is working.
+function Reading({ preview, status }) {
+  return (
+    <div className="flex flex-col items-center gap-5 py-2 text-center" role="status" aria-live="polite">
+      <div>
+        <p className="font-serif text-3xl leading-tight">Looking up this bottle</p>
+        <p className="mt-1 text-muted">Hang on, this takes a few seconds.</p>
+      </div>
+      <div className="relative overflow-hidden rounded-2xl border border-line bg-sand shadow-sm">
+        {preview ? (
+          <img src={preview} alt="Your photo" className="block max-h-[22rem] w-auto object-contain" />
+        ) : (
+          <div className="h-64 w-48" />
+        )}
+        <div className="absolute inset-0 bg-wine/10" />
+        <div className="cave-scan-line absolute inset-x-0 h-16 bg-gradient-to-b from-transparent via-card/70 to-transparent" />
+      </div>
+      <div className="flex items-center gap-3 text-lg">
+        <span className="h-5 w-5 animate-spin rounded-full border-[3px] border-line border-t-wine" />
+        <span>{status || 'Working…'}</span>
+      </div>
     </div>
   )
 }
