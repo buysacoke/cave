@@ -9,7 +9,7 @@ import io, json, os, sys, urllib.request
 URL = os.environ["SUPABASE_URL"].rstrip("/")
 KEY = os.environ["SUPABASE_SERVICE_KEY"]
 MAX = int(os.environ.get("MAX_PHOTOS", "60"))
-VERSION = 2  # bump to restyle every photo
+VERSION = 3  # bump to restyle every photo
 HEAD = {"apikey": KEY, "Authorization": f"Bearer {KEY}"}
 
 

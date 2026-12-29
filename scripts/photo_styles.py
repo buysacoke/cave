@@ -54,9 +54,9 @@ def unblue(img: Image.Image) -> Image.Image:
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
     mx, mn = a.max(-1), a.min(-1)
     v = mx / 255
-    k = np.clip((0.55 - v) / 0.15, 0, 1) * ((b >= mx) & (b > r) & (mx - mn > 12))
+    k = np.clip((0.66 - v) / 0.16, 0, 1) * ((b >= mx) & (b > r) & (mx - mn > 12))
     y = 0.3 * r + 0.59 * g + 0.11 * b
-    keep = 1 - 0.8 * k
+    keep = 1 - 0.85 * k
     out = np.stack([y + (r - y) * keep + 6 * k, y + (g - y) * keep + 2 * k, y + (b - y) * keep - 4 * k], -1)
     return Image.fromarray(out.clip(0, 255).astype(np.uint8))
 
