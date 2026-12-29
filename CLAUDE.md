@@ -88,6 +88,7 @@ Every change to a bottle writes an `events` row. That table is the audit trail.
 - Before creating a wine, the app checks for an existing wine with the same producer, wine and vintage (ignoring case) and offers to add the bottle to it instead.
 - `cave_remove_bottle(code)` deletes a bottle added by mistake, only within 24 hours of adding it, logs a `removed` event, and deletes the wine if nothing else uses it.
 - Estimated values: the label read gives a quick guess (`claude`). Then `identify` mode `value` has Claude search the web (up to 3 searches, `web_search_20250305`) for that one wine and returns value, range, a note and up to 3 sources, saved as `web`. Lookups use `claude-haiku-5-5` (label reading stays on Sonnet). A lookup runs once in the background when a wine is created, from that device only; otherwise only on request ("Look up the price online instead" in a bottle's edit screen). The weekly email lists wines still on a rough price, linked to their bottle pages. Never per page visit (`AUTO_LOOKUP = false`), since several open tabs duplicated lookups.
+- Bottle size: a wine is assumed to be 750 ml. For another size, put it in the wine name, for example "Sonoma Coast Pinot Noir (1.5L)"; the price lookup then prices that size. A magnum is its own wine row, separate from 750 ml bottles of the same wine.
 - A value typed on the bottle page is saved as `manual` and is never replaced by a lookup. The wine card shows "Estimated value $46 a bottle (3 sources ›)"; tapping it opens the note and the source links.
 
 ## Daily limits

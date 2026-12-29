@@ -46,7 +46,7 @@ ${RULES}
 
 function valuePrompt(w: Record<string, unknown>) {
   const clean = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').slice(0, 120)
-  return `Find the current typical US retail price of one 750 ml bottle of this wine:
+  return `Find the current typical US retail price of one bottle of this wine. Assume a standard 750 ml bottle unless the wine's name gives another size, such as "(1.5L)" or "magnum", and then price that size:
 Producer: ${clean(w.producer)}
 Wine: ${clean(w.name)}
 Vintage: ${w.vintage ?? 'NV'}
@@ -57,7 +57,7 @@ Search US retailer listings and wine price sites. Use at most 3 searches. Prefer
 
 When you are done, end your reply with JSON only, no code fences, in exactly this shape:
 {"value": number|null, "low": number|null, "high": number|null, "note": string}
-"value" is your best single estimate in US dollars. "low" and "high" are the range you saw. "note" is one short plain sentence on what it is based on, for example "Median of 4 US retail listings for the 2019 vintage." Use null for value if you found nothing useful.`
+"value" is your best single estimate in US dollars for one bottle of that size. "low" and "high" are the range you saw. "note" is one short plain sentence on what it is based on, for example "Median of 4 US retail listings for the 2019 vintage." Use null for value if you found nothing useful.`
 }
 
 // Value mode: Claude searches the web for one wine's price.
