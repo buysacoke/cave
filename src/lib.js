@@ -21,9 +21,10 @@ export function photoUrl(path) {
   return supabase.storage.from('labels').getPublicUrl(path).data.publicUrl
 }
 
+// A label with no wine name, only the grape ("2019 Zinfandel"), is named by its varietal instead.
 export function wineTitle(w) {
   if (!w) return 'Unknown wine'
-  return [w.producer, w.name].filter(Boolean).join(' ') || 'Unnamed wine'
+  return [w.producer, w.name?.trim() || w.varietal].filter(Boolean).join(' ') || 'Unnamed wine'
 }
 
 export function formatDate(iso) {
@@ -255,13 +256,16 @@ export function formatMoney(n) {
 }
 
 // Is this wine already in the database? Same producer, wine and vintage, ignoring case.
+// With no wine name (a label that only gives the grape), the varietal stands in for it.
 // Catches duplicates even when Claude's match misses.
 export async function findExistingWine(fields) {
   const producer = fields.producer?.trim()
   const name = fields.name?.trim()
-  if (!producer || !name) return null
+  const varietal = fields.varietal?.trim()
+  if (!producer || !(name || varietal)) return null
   const esc = (v) => v.replace(/[\\%_]/g, (c) => `\\${c}`)
-  let q = supabase.from('wines').select('*').ilike('producer', esc(producer)).ilike('name', esc(name))
+  let q = supabase.from('wines').select('*').ilike('producer', esc(producer))
+  q = name ? q.ilike('name', esc(name)) : q.or('name.is.null,name.eq.').ilike('varietal', esc(varietal))
   q = fields.vintage ? q.eq('vintage', parseInt(fields.vintage, 10)) : q.is('vintage', null)
   const { data } = await q.limit(1)
   const wine = data?.[0]

@@ -73,8 +73,14 @@ export default function Scan({ location: placeLocation }) {
       setShot(r)
       setForm(r.fields)
       if (r.similar.length) {
-        const { data } = await supabase.from('wines').select('*').in('id', r.similar)
-        setSimilar(data || [])
+        const [{ data }, { data: inCellar }] = await Promise.all([
+          supabase.from('wines').select('*').in('id', r.similar),
+          supabase.from('bottles').select('code, wine_id, location').in('wine_id', r.similar).eq('status', 'in_cellar'),
+        ])
+        // Keep Claude's order (closest first), and note which bottles of each are in the cellar.
+        const byId = new Map((data || []).map((w) => [w.id, { ...w, bottles: [] }]))
+        for (const b of inCellar || []) byId.get(b.wine_id)?.bottles.push(b)
+        setSimilar(r.similar.map((id) => byId.get(id)).filter(Boolean))
       }
       if (r.error) {
         setError(`Couldn't read the label: ${r.error} You can fill it in by hand.`)
@@ -380,9 +386,19 @@ function NewView({ shot, form, setForm, similar, location, setLocation, onPickSi
         <div className="flex flex-col gap-2">
           <p className="text-sm font-semibold">Or is it one of these?</p>
           {similar.map((w) => (
-            <button key={w.id} onClick={() => onPickSimilar(w.id)} className="rounded-xl border border-line p-3 text-left">
-              <span className="font-medium">{wineTitle(w)}</span>
-              <span className="text-muted"> {w.vintage || 'NV'}</span>
+            <button key={w.id} onClick={() => onPickSimilar(w.id)} className="flex flex-col rounded-xl border border-line p-3 text-left">
+              <span>
+                <span className="font-medium">{wineTitle(w)}</span>
+                <span className="text-muted"> {w.vintage || 'NV'}</span>
+              </span>
+              {[w.name?.trim() && w.varietal, w.region].filter(Boolean).length > 0 && (
+                <span className="text-sm text-muted">{[w.name?.trim() && w.varietal, w.region].filter(Boolean).join(', ')}</span>
+              )}
+              <span className="text-sm text-muted">
+                {w.bottles.length === 0
+                  ? 'None in the cellar now'
+                  : `${w.bottles.length} in the cellar: No. ${w.bottles.map((b) => b.code).sort().join(', ')}`}
+              </span>
             </button>
           ))}
         </div>

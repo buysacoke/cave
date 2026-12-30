@@ -35,13 +35,13 @@ ${RULES}`
 }
 
 function matchPrompt(list: string) {
-  return `This is a photo of a wine bottle label. Here are the wines already in this cellar, one per line as ID | producer | wine | vintage | bottles in the cellar:
+  return `This is a photo of a wine bottle label. Here are the wines already in this cellar, one per line as ID | producer | wine | varietal | vintage | bottles in the cellar:
 ${list || '(the cellar is empty)'}
 
 Reply with JSON only, no prose and no code fences, in exactly this shape:
 ${FIELDS}, "match": string|null, "similar": string[]}
 ${RULES}
-"match" is the ID of the wine in the list that is exactly this wine: same producer, same wine and same vintage. If no listed wine is exactly this wine, or you are not sure, use null. A different vintage of the same wine is NOT a match. "similar" lists up to 3 IDs of listed wines that look close (same producer or same wine in another vintage), or an empty array.`
+"match" is the ID of the wine in the list that is exactly this wine: same producer, same wine and same vintage. Many labels have no wine name, only the grape (for example "2019 Zinfandel"): then the wine column is blank and the varietal tells the wines apart, so a blank-named wine matches when the producer, varietal and vintage agree. If no listed wine is exactly this wine, or you are not sure, use null. A different vintage of the same wine is NOT a match. "similar" lists up to 3 IDs of listed wines that look close (same producer or same wine in another vintage), or an empty array.`
 }
 
 function valuePrompt(w: Record<string, unknown>) {
@@ -178,7 +178,7 @@ Deno.serve(async (req) => {
     const ids = new Map<string, string>()
     if (mode === 'match') {
       const [{ data: wines, error: wErr }, { data: bottles, error: bErr }] = await Promise.all([
-        db.from('wines').select('id, producer, name, vintage'),
+        db.from('wines').select('id, producer, name, varietal, vintage'),
         db.from('bottles').select('wine_id').eq('status', 'in_cellar'),
       ])
       if (wErr || bErr) return json({ error: `Couldn't load the cellar: ${(wErr || bErr)!.message}` }, 500)
@@ -187,7 +187,7 @@ Deno.serve(async (req) => {
       const lines = (wines ?? []).map((w, i) => {
         const id = `W${i + 1}`
         ids.set(id, w.id)
-        return `${id} | ${clean(w.producer)} | ${clean(w.name)} | ${w.vintage ?? 'NV'} | ${count.get(w.id) ?? 0}`
+        return `${id} | ${clean(w.producer)} | ${clean(w.name)} | ${clean(w.varietal)} | ${w.vintage ?? 'NV'} | ${count.get(w.id) ?? 0}`
       })
       prompt = matchPrompt(lines.join('\n'))
     }

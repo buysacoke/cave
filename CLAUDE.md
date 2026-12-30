@@ -85,7 +85,7 @@ Every change to a bottle writes an `events` row. That table is the audit trail.
 - Bottle pages have previous and next arrows on the photo (plus left/right keys and a sideways swipe) that step through in-cellar bottles in number order, with "3 of 18".
 - Wine card: photo over a blurred, dimmed copy of itself (so the empty space takes the photo's colours). On computers bottle pages widen to max-w-5xl and the card goes side by side (photo left, details right); buttons and forms below stay phone width.
 
-- Before creating a wine, the app checks for an existing wine with the same producer, wine and vintage (ignoring case) and offers to add the bottle to it instead.
+- Before creating a wine, the app checks for an existing wine with the same producer, wine (or varietal, when there's no wine name) and vintage (ignoring case) and offers to add the bottle to it instead.
 - `cave_remove_bottle(code)` deletes a bottle added by mistake, only within 24 hours of adding it, logs a `removed` event, and deletes the wine if nothing else uses it.
 - Estimated values: the label read gives a quick guess (`claude`). Then `identify` mode `value` has Claude search the web (up to 3 searches, `web_search_20250305`) for that one wine and returns value, range, a note and up to 3 sources, saved as `web`. Lookups use `claude-haiku-5-5` (label reading stays on Sonnet). A lookup runs once in the background when a wine is created, from that device only; otherwise only on request ("Look up the price online instead" in a bottle's edit screen). The weekly email lists wines still on a rough price, linked to their bottle pages. Never per page visit (`AUTO_LOOKUP = false`), since several open tabs duplicated lookups.
 - Bottle size: a wine is assumed to be 750 ml. For another size, put it in the wine name, for example "Sonoma Coast Pinot Noir (1.5L)"; the price lookup then prices that size. A magnum is its own wine row, separate from 750 ml bottles of the same wine.
@@ -113,7 +113,8 @@ Photo path for bottles with no sticker, or people who don't scan stickers.
 - Take a label photo. `identify` runs in `match` mode: it gets the cellar's wine list and says which wine this is (same producer, wine and vintage), or none.
 - Match, to help spot a bottle scanned twice: the photo carries a badge "Last added today, 10:42 AM"; a bottle added in the last 12 hours gets a highlighted note ("22 minutes ago. If that was this bottle, it's already in the cellar"); and every bottle of the wine in the cellar is listed newest first with when it was added, its number and location, marked Today when it was.
 - Match: show the wine, how many bottles are in the cellar, and "I'm opening this bottle" (prefers a bottle with no sticker, with a picker when there are several), or "I'm adding another bottle of this".
-- No match: show close wines to pick from, or a prefilled form to add it as a new wine.
+- No match: show close wines to pick from (each with its title, vintage, varietal and region, and which bottle numbers are in the cellar), or a prefilled form to add it as a new wine.
+- A wine with no name is titled by its varietal ("3 Steves Winery Zinfandel"), and the duplicate check compares the varietal when the name is blank. `supabase/merge-duplicate-wines.sql` merges wines saved twice.
 - Every label photo has its sides trimmed around the label box `identify` returns (with generous margin) before it is saved. The full height is always kept so the top and bottom of the bottle are never cut off.
 - Location is a dropdown (`LocationPicker`): No location, Wine fridge, Wine cave, any location already used on a bottle, or "Add a new location". The last pick is remembered on the phone for 2 hours (then back to No location), and a poster's location overrides it. Save buttons name the location ("Add to Wine cave") so a carried-over pick is seen before saving.
 
@@ -157,7 +158,7 @@ That's the whole UI. No settings page.
 - Deploy with `--no-verify-jwt`, and return CORS headers for `https://buysacoke.com`.
 - Input: a base64 image and `mode` (`add` or `match`), or `mode: 'value'` with one `wine` and no image.
 - Send the image to Claude and ask for JSON only: producer, name, vintage, varietal, region, country, notes (2 to 3 sentences on style and food pairings), and the label's bounding box as fractions of the image.
-- In `match` mode it also sends the cellar's wine list (short IDs, producer, wine, vintage, bottle count) and returns `match` (a wine id or null) and `similar` (up to 3 wine ids).
+- In `match` mode it also sends the cellar's wine list (short IDs, producer, wine, varietal, vintage, bottle count; many labels have no wine name, only the grape, so the varietal tells those apart) and returns `match` (a wine id or null) and `similar` (up to 3 wine ids).
 - Counts against the daily label-read limit before calling Claude. Nothing is saved here. The client saves after the user confirms.
 
 ## Edge Function: `audit`
