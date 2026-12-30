@@ -132,7 +132,7 @@ function NavArrow({ code, dir }) {
   ) : null
 }
 
-export function WineCard({ wine, location, onEdit }) {
+export function WineCard({ wine, location, onEdit, badge }) {
   const nav = useContext(WineNavContext)
   const src = winePhoto(wine)
   const details = [wine?.varietal, wine?.region, wine?.country].filter(Boolean).join(', ')
@@ -155,6 +155,11 @@ export function WineCard({ wine, location, onEdit }) {
               <img src={src} alt="" aria-hidden className="absolute inset-0 -z-10 h-full w-full scale-125 object-cover opacity-70 blur-2xl" />
               <img src={src} alt="" className="max-h-96 w-auto max-w-full object-contain shadow-[0_0_40px_rgba(0,0,0,0.35)] md:max-h-[34rem]" />
             </>
+          )}
+          {badge && (
+            <span className="absolute top-3 left-3 rounded-full bg-[#2b2421]/85 px-3 py-1.5 text-sm font-semibold text-white shadow-md backdrop-blur">
+              {badge}
+            </span>
           )}
           {nav && (
             <>

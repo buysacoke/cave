@@ -111,6 +111,7 @@ Photo path for bottles with no sticker, or people who don't scan stickers.
 - While a photo is being read, the start screen is replaced by "Looking up this bottle": the photo itself with a sweeping highlight, a spinner and the current step, so it's clear to wait.
 - If the photo shows a Cave sticker's QR code, the phone decodes it (jsQR, no Claude call) and jumps to `?b={code}`.
 - Take a label photo. `identify` runs in `match` mode: it gets the cellar's wine list and says which wine this is (same producer, wine and vintage), or none.
+- Match, to help spot a bottle scanned twice: the photo carries a badge "Last added today, 10:42 AM"; a bottle added in the last 12 hours gets a highlighted note ("22 minutes ago. If that was this bottle, it's already in the cellar"); and every bottle of the wine in the cellar is listed newest first with when it was added, its number and location, marked Today when it was.
 - Match: show the wine, how many bottles are in the cellar, and "I'm opening this bottle" (prefers a bottle with no sticker, with a picker when there are several), or "I'm adding another bottle of this".
 - No match: show close wines to pick from, or a prefilled form to add it as a new wine.
 - Every label photo has its sides trimmed around the label box `identify` returns (with generous margin) before it is saved. The full height is always kept so the top and bottom of the bottle are never cut off.

@@ -209,6 +209,10 @@ function MatchView({ wine, bottles, shot, location, setLocation, onOpened, onAdd
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const n = bottles.length
+  const byNewest = [...bottles].sort((a, b) => new Date(b.added_at) - new Date(a.added_at))
+  const newest = byNewest[0]
+  // Added in the last 12 hours: most likely the same bottle scanned twice, so say so plainly.
+  const recent = newest && Date.now() - new Date(newest.added_at) < 12 * 3600 * 1000 ? newest : null
 
   async function run(fn) {
     setBusy(true)
@@ -224,13 +228,41 @@ function MatchView({ wine, bottles, shot, location, setLocation, onOpened, onAdd
   return (
     <div className="flex flex-col gap-5">
       <p className="font-serif text-3xl leading-tight">{n ? 'Found it in the cellar' : "You've had this one before"}</p>
-      <WineCard wine={wine} />
+      <WineCard wine={wine} badge={newest && `${n > 1 ? 'Last added' : 'Added'} ${addedWhen(newest.added_at, true)}`} />
+      {recent && (
+        <div className="rounded-2xl border-2 border-wine/40 bg-wine/5 p-4">
+          <p className="font-semibold text-wine">Added {addedWhen(recent.added_at, true)}</p>
+          <p className="mt-1 text-[15px]">
+            {sinceText(recent.added_at)}. If that was this bottle, it's already in the cellar and you don't need to add it again.
+          </p>
+        </div>
+      )}
       <YourPhoto shot={shot} />
-      <p className="text-muted">
-        {n === 0 && 'None are in the cellar right now.'}
-        {n === 1 && 'This is the only bottle of it in the cellar.'}
-        {n > 1 && `There are ${n} bottles of it in the cellar. Opening one leaves ${n - 1}.`}
-      </p>
+      {n === 0 ? (
+        <p className="text-muted">None are in the cellar right now.</p>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-line bg-card">
+          <p className="border-b border-line px-4 py-2.5 text-xs font-semibold tracking-wide text-muted uppercase">
+            {n === 1 ? 'The only bottle in the cellar' : `${n} bottles in the cellar`}
+          </p>
+          <ul className="divide-y divide-line">
+            {byNewest.map((b) => (
+              <li key={b.code} className="flex items-baseline justify-between gap-3 px-4 py-3">
+                <span className="flex flex-col">
+                  <span className="text-lg font-semibold">Added {addedWhen(b.added_at, true)}</span>
+                  <span className="text-sm text-muted">
+                    No. {b.code}
+                    {b.location ? `, ${b.location}` : ', no location'}
+                  </span>
+                </span>
+                {isToday(b.added_at) && (
+                  <span className="shrink-0 rounded-full bg-wine px-2.5 py-0.5 text-xs font-semibold text-white">Today</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {n > 0 && !confirming && <Button onClick={() => setConfirming(true)}>I'm opening this bottle</Button>}
       {n > 0 && confirming && (
@@ -248,7 +280,7 @@ function MatchView({ wine, bottles, shot, location, setLocation, onOpened, onAdd
                   <option key={b.code} value={b.code}>
                     No. {b.code}
                     {hasSticker(b.code) ? ' (has a sticker)' : ''}
-                    {b.location ? `, ${b.location}` : ''}
+                    {b.location ? `, ${b.location}` : ''}, added {addedWhen(b.added_at, true)}
                   </option>
                 ))}
               </select>
@@ -470,4 +502,27 @@ function Reading({ preview, status }) {
       </div>
     </div>
   )
+}
+
+// When a bottle went into the cellar, in the phone's own time: "Today, 10:42 AM", "Yesterday, 4:10 PM", "Dec 27, 3:05 PM".
+function isToday(ts) {
+  return new Date(ts).toDateString() === new Date().toDateString()
+}
+function addedWhen(ts, lower = false) {
+  const d = new Date(ts)
+  const word = (w) => (lower ? w.toLowerCase() : w)
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const yesterday = new Date(Date.now() - 86400000)
+  if (isToday(ts)) return `${word('Today')}, ${time}`
+  if (d.toDateString() === yesterday.toDateString()) return `${word('Yesterday')}, ${time}`
+  const sameYear = d.getFullYear() === new Date().getFullYear()
+  const day = d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
+  return `${day}, ${time}`
+}
+function sinceText(ts) {
+  const min = Math.max(0, Math.round((Date.now() - new Date(ts)) / 60000))
+  if (min < 1) return 'Just now'
+  if (min < 60) return `${min} minute${min === 1 ? '' : 's'} ago`
+  const hr = Math.round(min / 60)
+  return `About ${hr} hour${hr === 1 ? '' : 's'} ago`
 }
